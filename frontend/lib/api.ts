@@ -821,6 +821,118 @@ export const fbPageAPI = {
   videoUrl: (id: string, v?: number | null) => buildApiUrl(API_ENDPOINTS.FBPAGE.VIDEO(id)) + (v ? `?v=${v}` : ''),
 };
 
+// Crawl link video theo user TikTok / Douyin
+export type CrawlPlatform = 'tiktok' | 'douyin';
+export interface CrawledVideo {
+  id: string;
+  url: string;
+  type: 'video' | 'photo';
+  desc: string;
+  createTime: number | null;
+  duration: number | null;
+  cover: string | null;
+  playCount: number | null;
+  likeCount: number | null;
+  pinned: boolean;
+  author?: { id: string; nickname: string; secUid: string } | null;
+  media?: string[];
+}
+export interface CrawlTarget {
+  input: string;
+  platform: CrawlPlatform | null;
+  url: string | null;
+  status: 'pending' | 'running' | 'done' | 'failed';
+  videos: CrawledVideo[];
+  user: { id: string; nickname: string; secUid: string } | null;
+  error: string | null;
+  savedTo: string | null;
+  totalOnProfile?: number | null;
+  source?: 'yt-dlp' | 'chrome';
+}
+export interface CrawlJob {
+  id: string;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  max: number;
+  targets: CrawlTarget[];
+  message: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface UploadState { status: 'pending' | 'downloading' | 'downloaded' | 'uploading' | 'completed' | 'failed' | 'skipped'; videoUrl: string | null; error: string | null }
+export interface PublishRequest {
+  items: { url: string; id?: string; type?: string; desc?: string; createTime?: number | null }[];
+  accountId: number;
+  outro?: string | null;
+  scheduleStart?: string | null; // ISO; bỏ trống = công khai ngay
+  intervalMinutes?: number;
+  descriptionExtra?: string;
+  includeSource?: boolean;
+  oldestFirst?: boolean;
+}
+
+export interface SoundFile { name: string; size: number; duration: number | null }
+
+export interface DownloadItem {
+  url: string;
+  platform: CrawlPlatform | null;
+  id: string | null;
+  type: 'video' | 'photo';
+  desc: string;
+  status: 'pending' | 'running' | 'done' | 'exists' | 'skipped' | 'failed';
+  error: string | null;
+  file: string | null;
+  size: number | null;
+  uploadId?: number | null;
+  publishAt?: string | null;
+  title?: string;
+}
+export interface DownloadJob {
+  id: string;
+  type: 'download';
+  status: 'queued' | 'running' | 'done' | 'failed';
+  items: DownloadItem[];
+  outro?: string | null;
+  publish?: { accountId: number; email: string; channelName: string | null; scheduleStart: string | null; intervalMinutes: number; created: number; total: number; campaignId: number | null } | null;
+  message: string | null;
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface CrawlCookieStatus { count: number; loggedIn: boolean; updatedAt: string; appliedAt: string | null }
+
+export const crawlerAPI = {
+  start: (urls: string[], max: number): Promise<{ success: boolean; message: string; data: CrawlJob }> =>
+    request(API_ENDPOINTS.CRAWLER.JOBS, { method: 'POST', body: JSON.stringify({ urls, max }) }),
+  get: (id: string): Promise<{ success: boolean; data: CrawlJob }> => request(API_ENDPOINTS.CRAWLER.JOB(id)),
+  download: (body: ({ items: CrawledVideo[] } | { urls: string[] }) & { outro?: string | null }): Promise<{ success: boolean; message: string; data: DownloadJob }> =>
+    request(API_ENDPOINTS.CRAWLER.DOWNLOADS, { method: 'POST', body: JSON.stringify(body) }),
+  publish: (body: PublishRequest): Promise<{ success: boolean; message: string; data: DownloadJob }> =>
+    request(API_ENDPOINTS.CRAWLER.PUBLISH, { method: 'POST', body: JSON.stringify(body) }),
+  uploadStates: (id: string): Promise<{ success: boolean; data: Record<string, UploadState> }> =>
+    request(API_ENDPOINTS.CRAWLER.JOB_UPLOADS(id)),
+  sounds: (): Promise<{ success: boolean; data: SoundFile[] }> => request(API_ENDPOINTS.CRAWLER.SOUNDS),
+  uploadSound: async (file: File): Promise<{ success: boolean; message: string; data: SoundFile }> => {
+    const form = new FormData();
+    form.append('file', file);
+    // không đặt Content-Type: trình duyệt tự thêm boundary cho multipart
+    const res = await fetch(buildApiUrl(API_ENDPOINTS.CRAWLER.SOUNDS), { method: 'POST', body: form });
+    const json = await res.json().catch(() => ({ message: 'Upload thất bại' }));
+    if (!res.ok) throw new Error(json.message || `HTTP ${res.status}`);
+    return json;
+  },
+  getDownload: (id: string): Promise<{ success: boolean; data: DownloadJob }> => request(API_ENDPOINTS.CRAWLER.JOB(id)),
+  cancel: (id: string): Promise<{ success: boolean; message: string }> =>
+    request(API_ENDPOINTS.CRAWLER.CANCEL(id), { method: 'POST' }),
+  cookieStatus: (): Promise<{ success: boolean; data: Record<CrawlPlatform, CrawlCookieStatus | null> }> =>
+    request(API_ENDPOINTS.CRAWLER.COOKIES),
+  saveCookies: (platform: CrawlPlatform, cookies: string): Promise<{ success: boolean; message: string; data: CrawlCookieStatus }> =>
+    request(API_ENDPOINTS.CRAWLER.COOKIE(platform), { method: 'PUT', body: JSON.stringify({ cookies }) }),
+  clearCookies: (platform: CrawlPlatform): Promise<{ success: boolean; message: string }> =>
+    request(API_ENDPOINTS.CRAWLER.COOKIE(platform), { method: 'DELETE' }),
+};
+
 // Export a combined API object
 export const api = {
   content: contentAPI,

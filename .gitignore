@@ -8,6 +8,7 @@ uploads/
 accounts-updated.csv
 .agent/
 downloads/
+sounds/
 /avatars
 browser-profiles/
 fb-cookies.json
@@ -21,6 +22,7 @@ tool_ytb.db
 .venv-tts/
 .venv-tts-vi/
 .venv-img/
+.venv-ytdlp/
 # ── Dữ liệu nhạy cảm: KHÔNG BAO GIỜ commit ─────────────────────────
 # Database / bản dump (chứa email, mật khẩu, mã 2FA của account)
 *.db

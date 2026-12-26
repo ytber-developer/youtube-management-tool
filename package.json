@@ -28,6 +28,7 @@
     "test:content": "node --test content-tools/test/*.test.js",
     "content:setup": "node content-tools/setup.js",
     "content:search": "node content-tools/search.js",
+    "crawler:setup": "(python3.12 -m venv .venv-ytdlp || python3 -m venv .venv-ytdlp) && .venv-ytdlp/bin/pip install -q -U 'yt-dlp[default,curl-cffi]' && .venv-ytdlp/bin/yt-dlp --version",
     "secrets:scan": "gitleaks git . --redact --no-banner"
   },
   "dependencies": {

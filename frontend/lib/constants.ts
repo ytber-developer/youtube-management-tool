@@ -62,6 +62,17 @@ export const API_ENDPOINTS = {
     POST: (id: string) => `/api/v1/fbpage/posts/${id}`,
     VIDEO: (id: string) => `/api/v1/fbpage/posts/${id}/video`,
   },
+  CRAWLER: {
+    JOBS: '/api/v1/crawler/jobs',
+    JOB: (id: string) => `/api/v1/crawler/jobs/${id}`,
+    DOWNLOADS: '/api/v1/crawler/downloads',
+    SOUNDS: '/api/v1/crawler/sounds',
+    PUBLISH: '/api/v1/crawler/publish',
+    JOB_UPLOADS: (id: string) => `/api/v1/crawler/jobs/${id}/uploads`,
+    CANCEL: (id: string) => `/api/v1/crawler/jobs/${id}/cancel`,
+    COOKIES: '/api/v1/crawler/cookies',
+    COOKIE: (platform: string) => `/api/v1/crawler/cookies/${platform}`,
+  },
   AUTHENTICATOR: '/api/v1/authenticator',
   AUTHENTICATOR_RETRY: (id: number) => `/api/v1/authenticator/retry/${id}`,
   SETUP: {

@@ -37,12 +37,16 @@ class VideoOutroService {
   async bins() {
     if (this._bins) return this._bins;
     const pick = async (name, envVal) => {
-      const cands = [envVal, `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`, name].filter(Boolean);
+      const win = process.platform === 'win32';
+      const home = process.env.USERPROFILE || '';
+      const cands = [envVal, `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`, name,
+        ...(win ? [`C:\\ffmpeg\\bin\\${name}.exe`, `C:\\ProgramData\\chocolatey\\bin\\${name}.exe`,
+          home && `${home}\\scoop\\shims\\${name}.exe`] : [])].filter(Boolean);
       for (const c of cands) {
         if (path.isAbsolute(c) && !fs.existsSync(c)) continue;
         try { await run(c, ['-version'], 10000); return c; } catch (_) { /* thử cái tiếp */ }
       }
-      throw new Error(`Không tìm thấy ${name} (cài: brew install ffmpeg, hoặc đặt biến ${name === 'ffmpeg' ? 'FFMPEG_BIN' : 'FFPROBE_BIN'})`);
+      throw new Error(`Không tìm thấy ${name} (${process.platform === 'win32' ? 'Windows: winget install Gyan.FFmpeg, rồi mở lại terminal và chạy lại backend' : 'cài: brew install ffmpeg'}; hoặc đặt ${name === 'ffmpeg' ? 'FFMPEG_BIN' : 'FFPROBE_BIN'}=<đường dẫn đầy đủ> trong .env)`);
     };
     this._bins = {
       ffmpeg: await pick('ffmpeg', process.env.FFMPEG_BIN),

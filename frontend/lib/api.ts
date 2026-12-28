@@ -262,8 +262,25 @@ export const watchAPI = {
   },
 };
 
+/** Fingerprint trình duyệt cố định của một profile */
+export interface AccountFingerprint {
+  email: string;
+  summary: string;
+  createdAt: string;
+  screen: { width: number; height: number; pixelRatio: number };
+  window: { width: number; height: number };
+  hardwareConcurrency: number;
+  deviceMemory: number;
+  webgl: { vendor: string; renderer: string };
+  languages: string[];
+  timezone: string | null;
+}
+
 // Accounts API
 export const accountsAPI = {
+  getFingerprint: (id: number): Promise<{ success: boolean; data: AccountFingerprint }> => request(API_ENDPOINTS.ACCOUNTS.FINGERPRINT(id)),
+  regenerateFingerprint: (id: number): Promise<{ success: boolean; message: string; data: AccountFingerprint }> =>
+    request(API_ENDPOINTS.ACCOUNTS.FINGERPRINT_REGENERATE(id), { method: 'POST' }),
   // Get accounts with pagination and search
   getAccounts: (params?: { 
     page?: number; 
@@ -707,6 +724,21 @@ export interface ContentStatus {
   uploadedUrl: string | null;
 }
 
+/** Bản ghi hàng đợi tự đăng YouTube của một video content (null = chưa xếp hàng) */
+export interface ContentUpload {
+  id: number;
+  status: 'pending' | 'downloading' | 'downloaded' | 'uploading' | 'completed' | 'failed' | 'skipped';
+  email: string;
+  error: string | null;
+  videoUrl: string | null;
+  /** giờ công khai trên YouTube (ISO), null = đăng ngay */
+  scheduleDate: string | null;
+  /** khi nào hàng đợi bắt đầu upload (ISO), null = ngay khi tới lượt */
+  scheduledStartAt: string | null;
+  uploadedAt: string | null;
+  attempts: number;
+}
+
 export interface ContentVideo {
   id: string;
   date: string;
@@ -717,6 +749,7 @@ export interface ContentVideo {
   status: ContentStatus;
   /** mtime của thumbnail.png, null nếu chưa có */
   thumbnail: number | null;
+  upload: ContentUpload | null;
 }
 
 export type ContentFile = 'thumbnail.png' | 'final.mp4' | 'captions.srt';
@@ -726,6 +759,8 @@ export interface ContentDetail extends ContentVideo {
   description: string;
   tags: string[];
   postTime: { et: string; vn: string };
+  /** giờ công khai mặc định (12:00 PM ET ngày đăng) dạng ISO */
+  postAt: string;
   files: Record<ContentFile, number | null>;
 }
 
@@ -734,11 +769,174 @@ export const contentAPI = {
   detail: (id: string): Promise<{ success: boolean; data: ContentDetail }> => request(API_ENDPOINTS.CONTENT.DETAIL(id)),
   /** URL file của video; v = mtime để trình duyệt không dùng bản cũ */
   fileUrl: (id: string, file: ContentFile, v?: number | null) => buildApiUrl(API_ENDPOINTS.CONTENT.FILE(id, file)) + (v ? `?v=${v}` : ''),
+  /** Xếp video vào hàng đợi tự đăng (upload bắt đầu ngay); scheduleAt = giờ công khai (ISO), bỏ trống = 12:00 PM ET ngày đăng */
+  queueUpload: (ids: string[], accountId: number, scheduleAt?: string | null):
+    Promise<{ success: boolean; message: string; data: { queued: ContentUpload[]; skipped: { id: string; reason: string }[] } }> =>
+    request(API_ENDPOINTS.CONTENT.UPLOAD, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, accountId, scheduleAt: scheduleAt || null }) }),
+  cancelUpload: (id: string): Promise<{ success: boolean; message: string }> =>
+    request(API_ENDPOINTS.CONTENT.UPLOAD_CANCEL(id), { method: 'DELETE' }),
+};
+
+// ── Page Facebook (/fb-page) — bài đăng đọc từ content-vi/ ───────────────────
+export type FbPostStage = 'planned' | 'written' | 'checked' | 'ready' | 'posted';
+
+export interface FbPost {
+  /** <date>/<slug>; null = mới có trong lịch, chưa viết */
+  id: string | null;
+  date: string;
+  title: string;
+  area: string;
+  format: 'reels' | 'photo';
+  hook: string;
+  hashtags: string[];
+  factChecked: boolean;
+  note: string;
+  posted: { url: string | null; at: string | null } | null;
+  video: { mtime: number; size: number } | null;
+  stage: FbPostStage;
+  /** hướng nội dung trong lịch (chỉ có khi lấy từ calendar.md) */
+  answer?: string;
+}
+
+export interface FbPostDetail extends FbPost {
+  script: string;
+  narration: string;
+  caption: string;
+  sources: string;
+  imageSources: string;
+}
+
+export interface FbPostPatch {
+  factChecked?: boolean;
+  postedUrl?: string | null;
+  postedAt?: string | null;
+  note?: string;
+}
+
+export const fbPageAPI = {
+  list: (): Promise<{ success: boolean; data: FbPost[] }> => request(API_ENDPOINTS.FBPAGE.POSTS),
+  detail: (id: string): Promise<{ success: boolean; data: FbPostDetail }> => request(API_ENDPOINTS.FBPAGE.POST(id)),
+  update: (id: string, patch: FbPostPatch): Promise<{ success: boolean; message: string; data: FbPostDetail }> =>
+    request(API_ENDPOINTS.FBPAGE.POST(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }),
+  videoUrl: (id: string, v?: number | null) => buildApiUrl(API_ENDPOINTS.FBPAGE.VIDEO(id)) + (v ? `?v=${v}` : ''),
+};
+
+// Crawl link video theo user TikTok / Douyin
+export type CrawlPlatform = 'tiktok' | 'douyin';
+export interface CrawledVideo {
+  id: string;
+  url: string;
+  type: 'video' | 'photo';
+  desc: string;
+  createTime: number | null;
+  duration: number | null;
+  cover: string | null;
+  playCount: number | null;
+  likeCount: number | null;
+  pinned: boolean;
+  author?: { id: string; nickname: string; secUid: string } | null;
+  media?: string[];
+}
+export interface CrawlTarget {
+  input: string;
+  platform: CrawlPlatform | null;
+  url: string | null;
+  status: 'pending' | 'running' | 'done' | 'failed';
+  videos: CrawledVideo[];
+  user: { id: string; nickname: string; secUid: string } | null;
+  error: string | null;
+  savedTo: string | null;
+  totalOnProfile?: number | null;
+  source?: 'yt-dlp' | 'chrome';
+}
+export interface CrawlJob {
+  id: string;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  max: number;
+  targets: CrawlTarget[];
+  message: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface UploadState { status: 'pending' | 'downloading' | 'downloaded' | 'uploading' | 'completed' | 'failed' | 'skipped'; videoUrl: string | null; error: string | null }
+export interface PublishRequest {
+  items: { url: string; id?: string; type?: string; desc?: string; createTime?: number | null }[];
+  accountId: number;
+  outro?: string | null;
+  scheduleStart?: string | null; // ISO; bỏ trống = công khai ngay
+  intervalMinutes?: number;
+  descriptionExtra?: string;
+  includeSource?: boolean;
+  oldestFirst?: boolean;
+}
+
+export interface SoundFile { name: string; size: number; duration: number | null }
+
+export interface DownloadItem {
+  url: string;
+  platform: CrawlPlatform | null;
+  id: string | null;
+  type: 'video' | 'photo';
+  desc: string;
+  status: 'pending' | 'running' | 'done' | 'exists' | 'skipped' | 'failed';
+  error: string | null;
+  file: string | null;
+  size: number | null;
+  uploadId?: number | null;
+  publishAt?: string | null;
+  title?: string;
+}
+export interface DownloadJob {
+  id: string;
+  type: 'download';
+  status: 'queued' | 'running' | 'done' | 'failed';
+  items: DownloadItem[];
+  outro?: string | null;
+  publish?: { accountId: number; email: string; channelName: string | null; scheduleStart: string | null; intervalMinutes: number; created: number; total: number; campaignId: number | null } | null;
+  message: string | null;
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface CrawlCookieStatus { count: number; loggedIn: boolean; updatedAt: string; appliedAt: string | null }
+
+export const crawlerAPI = {
+  start: (urls: string[], max: number): Promise<{ success: boolean; message: string; data: CrawlJob }> =>
+    request(API_ENDPOINTS.CRAWLER.JOBS, { method: 'POST', body: JSON.stringify({ urls, max }) }),
+  get: (id: string): Promise<{ success: boolean; data: CrawlJob }> => request(API_ENDPOINTS.CRAWLER.JOB(id)),
+  download: (body: ({ items: CrawledVideo[] } | { urls: string[] }) & { outro?: string | null }): Promise<{ success: boolean; message: string; data: DownloadJob }> =>
+    request(API_ENDPOINTS.CRAWLER.DOWNLOADS, { method: 'POST', body: JSON.stringify(body) }),
+  publish: (body: PublishRequest): Promise<{ success: boolean; message: string; data: DownloadJob }> =>
+    request(API_ENDPOINTS.CRAWLER.PUBLISH, { method: 'POST', body: JSON.stringify(body) }),
+  uploadStates: (id: string): Promise<{ success: boolean; data: Record<string, UploadState> }> =>
+    request(API_ENDPOINTS.CRAWLER.JOB_UPLOADS(id)),
+  sounds: (): Promise<{ success: boolean; data: SoundFile[] }> => request(API_ENDPOINTS.CRAWLER.SOUNDS),
+  uploadSound: async (file: File): Promise<{ success: boolean; message: string; data: SoundFile }> => {
+    const form = new FormData();
+    form.append('file', file);
+    // không đặt Content-Type: trình duyệt tự thêm boundary cho multipart
+    const res = await fetch(buildApiUrl(API_ENDPOINTS.CRAWLER.SOUNDS), { method: 'POST', body: form });
+    const json = await res.json().catch(() => ({ message: 'Upload thất bại' }));
+    if (!res.ok) throw new Error(json.message || `HTTP ${res.status}`);
+    return json;
+  },
+  getDownload: (id: string): Promise<{ success: boolean; data: DownloadJob }> => request(API_ENDPOINTS.CRAWLER.JOB(id)),
+  cancel: (id: string): Promise<{ success: boolean; message: string }> =>
+    request(API_ENDPOINTS.CRAWLER.CANCEL(id), { method: 'POST' }),
+  cookieStatus: (): Promise<{ success: boolean; data: Record<CrawlPlatform, CrawlCookieStatus | null> }> =>
+    request(API_ENDPOINTS.CRAWLER.COOKIES),
+  saveCookies: (platform: CrawlPlatform, cookies: string): Promise<{ success: boolean; message: string; data: CrawlCookieStatus }> =>
+    request(API_ENDPOINTS.CRAWLER.COOKIE(platform), { method: 'PUT', body: JSON.stringify({ cookies }) }),
+  clearCookies: (platform: CrawlPlatform): Promise<{ success: boolean; message: string }> =>
+    request(API_ENDPOINTS.CRAWLER.COOKIE(platform), { method: 'DELETE' }),
 };
 
 // Export a combined API object
 export const api = {
   content: contentAPI,
+  fbPage: fbPageAPI,
   proxy: proxyAPI,
   watch: watchAPI,
   accounts: accountsAPI,

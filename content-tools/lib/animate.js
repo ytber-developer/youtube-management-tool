@@ -1,13 +1,13 @@
 /**
  * Video hoạt hình nhân vật (script.style === "anim"): mỗi cảnh có `anim` = { action, props[], face, text, bg, camera }.
- * voice.mp3 → canh câu (silencedetect + DP) → mốc thời gian từng cảnh → Chrome vẽ từng khung (anim/stage.js +
+ * voice.mp3 → mốc câu (voice.timings.json, dự phòng silencedetect + DP) → mốc thời gian từng cảnh → Chrome vẽ từng khung (anim/stage.js +
  * anim/character.js) → JPEG đẩy thẳng vào ffmpeg → final.mp4 + captions.srt. Thumbnail: renderThumb().
  */
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { launchBrowser } = require('./theme');
-const { detectPauses, alignSentences } = require('./align');
+const { sentenceTimings } = require('./align');
 const { sceneSentences } = require('./video');
 const { buildCues, toSrt } = require('./captions');
 const { CAPTION_DISPLAY } = require('./channels');
@@ -58,9 +58,8 @@ async function renderFinal(dir, { onProgress = () => {} } = {}) {
   const voice = path.join(dir, 'voice.mp3');
   if (!fs.existsSync(voice)) throw new Error('Chưa có voice.mp3');
   onProgress(0.02, 'canh câu');
-  const { pauses, duration } = await detectPauses(voice);
   const flat = sceneSentences(script);
-  const timings = alignSentences(flat.map(s => s.text), pauses, duration);
+  const { timings, duration } = await sentenceTimings(dir, flat.map(s => s.text), voice);
   const { scenes, total } = timeline(script, timings, duration);
   const display = (txt) => CAPTION_DISPLAY.reduce((a, [re, rep]) => a.replace(re, rep), txt);
   const cues = buildCues(flat.map(s => display(s.text)), timings);
@@ -112,8 +111,17 @@ async function renderFinal(dir, { onProgress = () => {} } = {}) {
 async function renderThumb(dir) {
   const script = JSON.parse(fs.readFileSync(path.join(dir, 'script.json'), 'utf8'));
   const look = LOOK[script.channel] || LOOK['cosmic-what-if'];
-  const hero = script.thumbnail_anim || script.scenes.find(s => s.anim?.props?.length)?.anim || { action: 'shocked' };
-  const anim = { ...hero, action: hero.thumbAction || 'shocked', text: null, camera: 'none', big: true };
+  const sceneHero = script.scenes.find(s => s.anim?.props?.length)?.anim;
+  const hero = script.thumbnail_anim || sceneHero || { action: 'shocked' };
+  // Thumbnail xem ở cỡ nhỏ: nhân vật to, đạo cụ chính cỡ xl, không chữ cảnh.
+  // thumbnail_anim không có props → mượn đạo cụ của cảnh đầu tiên có props (không để thumbnail trống).
+  const heroProps = hero.props?.length ? hero.props : (sceneHero?.props || []);
+  let main = heroProps.findIndex(p => !p.at || ['right', 'center', 'far-right'].includes(p.at));
+  if (main < 0) main = 0;
+  const props = heroProps.map((p, i) => (i === main ? { ...p, size: 'xl' } : p));
+  const anim = { ...hero, props, action: hero.thumbAction || 'shocked', text: null, camera: 'none' };
+  // "think" có bong bóng suy nghĩ trên đầu → thu nhỏ một chút để không đè lên chữ
+  anim.big = anim.action === 'think' ? 1.15 : 1.4;
   const images = await loadImages((anim.props || []).map(p => p.icon).filter(n => n !== 'black-hole'));
   const out = path.join(dir, 'thumbnail.png');
   const browser = await launchBrowser();
@@ -130,9 +138,10 @@ async function renderThumb(dir) {
       const c = document.getElementById('c'), x = c.getContext('2d');
       const words = cfg.thumbText.toUpperCase().split(/\s+/);
       const lines = words.length > 2 ? [words.slice(0, Math.ceil(words.length / 2)).join(' '), words.slice(Math.ceil(words.length / 2)).join(' ')] : [words.join(' ')];
-      x.font = '900 104px "Avenir Next", "Helvetica Neue", Arial, sans-serif'; x.textAlign = 'right'; x.textBaseline = 'top'; x.lineJoin = 'round';
+      const px = lines.length === 1 && lines[0].length <= 14 ? 124 : 104;
+      x.font = `900 ${px}px "Avenir Next", "Helvetica Neue", Arial, sans-serif`; x.textAlign = 'right'; x.textBaseline = 'top'; x.lineJoin = 'round';
       lines.forEach((l, i) => {
-        const y = 40 + i * 112, last = i === lines.length - 1;
+        const y = 40 + i * (px + 8), last = i === lines.length - 1;
         x.lineWidth = 18; x.strokeStyle = '#151515'; x.strokeText(l, 1240, y);
         x.fillStyle = last ? cfg.accent : '#ffffff'; x.fillText(l, 1240, y);
       });

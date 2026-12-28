@@ -42,7 +42,9 @@ class VideoOutroService {
       const cands = [envVal, `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`, name,
         ...(win ? [`C:\\ffmpeg\\bin\\${name}.exe`, `C:\\ProgramData\\chocolatey\\bin\\${name}.exe`,
           home && `${home}\\scoop\\shims\\${name}.exe`] : [])].filter(Boolean);
-      for (const c of cands) {
+      // Bản đi kèm theo npm install (ffmpeg-static, @ffprobe-installer/ffprobe) — dùng khi máy chưa cài ffmpeg
+      try { cands.push(name === 'ffmpeg' ? require('ffmpeg-static') : require('@ffprobe-installer/ffprobe').path); } catch (_) { /* chưa cài gói */ }
+      for (const c of cands.filter(Boolean)) {
         if (path.isAbsolute(c) && !fs.existsSync(c)) continue;
         try { await run(c, ['-version'], 10000); return c; } catch (_) { /* thử cái tiếp */ }
       }

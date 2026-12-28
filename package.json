@@ -33,6 +33,7 @@
     "secrets:scan": "gitleaks git . --redact --no-banner"
   },
   "dependencies": {
+    "@ffprobe-installer/ffprobe": "^2.1.2",
     "@huggingface/transformers": "^4.3.2",
     "adm-zip": "^0.5.16",
     "axios": "^1.13.4",
@@ -40,6 +41,7 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "ffmpeg-static": "^5.3.0",
     "https-proxy-agent": "^7.0.6",
     "morgan": "^1.10.0",
     "multer": "^1.4.5-lts.1",

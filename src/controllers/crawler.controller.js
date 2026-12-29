@@ -55,6 +55,22 @@ exports.saveCookies = (req, res) => {
 /** DELETE /api/v1/crawler/cookies/:platform */
 exports.clearCookies = (req, res) => res.json(successResponse(crawler.clearCookies(req.params.platform), 'Đã xoá cookie đã lưu'));
 
+/**
+ * POST /api/v1/crawler/downloads — tải thử video về downloads/ (không đăng)
+ * { urls: string[] | string }  (link video dán tay)
+ */
+exports.download = (req, res) => {
+  try {
+    let { urls } = req.body || {};
+    if (typeof urls === 'string') urls = urls.split(/\r?\n/);
+    const items = (Array.isArray(urls) ? urls : []).map(u => String(u).trim()).filter(Boolean).map(url => ({ url }));
+    const job = crawler.createDownloadJob(items, {});
+    return res.json(successResponse(job, `Đã xếp hàng tải ${job.items.length} video`));
+  } catch (e) {
+    return res.status(400).json(errorResponse(e.message));
+  }
+};
+
 /** POST /api/v1/crawler/jobs/:id/cancel  — job tải dừng sau video đang tải dở */
 exports.cancel = (req, res) => {
   const job = crawler.getJob(req.params.id);

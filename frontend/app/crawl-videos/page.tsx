@@ -1,11 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link2, Loader2, Play, Copy, Download, CheckCircle, XCircle, Clock, ExternalLink, Cookie, Trash2 } from 'lucide-react';
+import { Link2, Loader2, Play, Copy, Download, CheckCircle, XCircle, Clock, ExternalLink, Cookie, Trash2, HardDriveDownload, Square } from 'lucide-react';
 import CrawlSchedulePanel from '@/components/CrawlSchedulePanel';
-import { accountsAPI, crawlerAPI, Account, CrawlJob, CrawlTarget, CrawledVideo, CrawlPlatform, CrawlCookieStatus } from '@/lib/api';
+import { accountsAPI, crawlerAPI, Account, CrawlJob, CrawlTarget, CrawledVideo, CrawlPlatform, CrawlCookieStatus, DownloadJob, DownloadItem } from '@/lib/api';
 
 const LAST_JOB_KEY = 'crawl-videos:lastJob';
+const LAST_DL_KEY = 'crawl-videos:lastDownload';
 const EXPORT_KEY = 'crawl-videos:exportOptions';
 
 function fmtNum(n: number | null) {
@@ -327,6 +328,93 @@ function CookiePanel() {
   );
 }
 
+const DL_STATUS: Record<DownloadItem['status'], [string, string]> = {
+  pending: ['text-gray-500', 'Chờ'],
+  running: ['text-blue-700', 'Đang tải'],
+  done: ['text-green-700', 'Đã tải'],
+  exists: ['text-green-700', 'Đã có sẵn'],
+  skipped: ['text-gray-500', 'Bỏ qua'],
+  failed: ['text-red-600', 'Lỗi'],
+};
+
+/** Tải thử video từ link dán tay (không đăng, chỉ để kiểm tra việc tải) */
+function TestDownloadPanel() {
+  const [text, setText] = useState('');
+  const [job, setJob] = useState<DownloadJob | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const poll = useCallback(async (id: string) => {
+    try {
+      const res = await crawlerAPI.getDownload(id);
+      setJob(res.data);
+      if (res.data.status === 'running' || res.data.status === 'queued') timer.current = setTimeout(() => poll(id), 1500);
+    } catch {
+      try { localStorage.removeItem(LAST_DL_KEY); } catch { /* ignore */ }
+    }
+  }, []);
+  useEffect(() => {
+    let id: string | null = null;
+    try { id = localStorage.getItem(LAST_DL_KEY); } catch { /* ignore */ }
+    if (id) poll(id);
+    return () => { if (timer.current) clearTimeout(timer.current); };
+  }, [poll]);
+
+  const start = async () => {
+    const urls = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (!urls.length) { setError('Dán ít nhất 1 link video'); return; }
+    setError(null);
+    try {
+      const res = await crawlerAPI.download(urls);
+      try { localStorage.setItem(LAST_DL_KEY, res.data.id); } catch { /* ignore */ }
+      setJob(res.data);
+      if (timer.current) clearTimeout(timer.current);
+      poll(res.data.id);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const busy = job?.status === 'running' || job?.status === 'queued';
+  return (
+    <div className="bg-white border rounded-lg p-4 space-y-3">
+      <label className="block text-sm font-medium text-gray-700">Tải thử video từ link (mỗi dòng 1 link video TikTok/Douyin)</label>
+      <textarea value={text} onChange={e => setText(e.target.value)} rows={3}
+        placeholder={'https://www.tiktok.com/@tenuser/video/72...\nhttps://www.douyin.com/video/75...\nhttps://v.douyin.com/xxxxxx/'}
+        className="w-full border rounded px-3 py-2 font-mono text-sm" />
+      <div className="flex flex-wrap items-center gap-3">
+        <button onClick={start} className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
+          <HardDriveDownload className="w-4 h-4" />Tải video
+        </button>
+        {busy && job && (
+          <button onClick={() => { crawlerAPI.cancel(job.id).catch(() => {}); }} className="inline-flex items-center gap-1 px-3 py-2 text-sm border rounded hover:bg-gray-50">
+            <Square className="w-3.5 h-3.5" />Dừng
+          </button>
+        )}
+        <span className="text-xs text-gray-500">Chỉ để thử: lưu vào downloads/&lt;tiktok|douyin&gt;/&lt;user&gt;/&lt;id&gt;.mp4 (bản không watermark), không đăng và không ghép âm thanh. Video đã tải rồi sẽ bỏ qua.</span>
+      </div>
+      {error && <div className="text-sm text-red-600">{error}</div>}
+      {job && (
+        <div className="border rounded divide-y text-sm max-h-[300px] overflow-auto">
+          {busy && job.message && <div className="px-3 py-1.5 text-blue-700">{job.message}</div>}
+          {job.items.map((i, k) => {
+            const [cls, label] = DL_STATUS[i.status];
+            return (
+              <div key={k} className="flex items-center gap-3 px-3 py-1.5">
+                <span className={`w-20 flex-shrink-0 ${cls}`}>{i.status === 'running' && <Loader2 className="inline w-3.5 h-3.5 mr-1 animate-spin" />}{label}</span>
+                <span className="flex-1 min-w-0 truncate text-gray-700" title={i.url}>{i.desc || i.url}</span>
+                <span className="w-20 text-right text-gray-500 flex-shrink-0">{i.size ? (i.size / 1048576).toFixed(1) + ' MB' : ''}</span>
+                {i.file && <span className="max-w-[260px] truncate text-xs text-gray-500" title={i.file}>{i.file}</span>}
+                {i.error && <span className="max-w-[260px] truncate text-xs text-red-600" title={i.error}>{i.error}</span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function CrawlVideosPage() {
   const [text, setText] = useState('');
   const [max, setMax] = useState(200);
@@ -424,6 +512,8 @@ export default function CrawlVideosPage() {
         </p>
         {error && <div className="text-sm text-red-600">{error}</div>}
       </div>
+
+      <TestDownloadPanel />
 
       <ExportBar value={exportOpts} onChange={changeExport} />
 

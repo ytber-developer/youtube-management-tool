@@ -11,6 +11,9 @@ router.get('/jobs', crawlerController.list);
 /** @route GET  /api/v1/crawler/jobs/:id  Tiến độ + video của 1 job */
 router.get('/jobs/:id', crawlerController.get);
 
+/** @route POST /api/v1/crawler/downloads        Tải thử video từ link dán tay ({ urls }), lưu vào downloads/ */
+router.post('/downloads', crawlerController.download);
+
 /** @route POST /api/v1/crawler/jobs/:id/cancel   Dừng job crawl */
 router.post('/jobs/:id/cancel', crawlerController.cancel);
 

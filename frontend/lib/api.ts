@@ -883,12 +883,37 @@ export interface ScheduledVideo {
 
 export interface SoundFile { name: string; size: number; duration: number | null }
 
+export interface DownloadItem {
+  url: string;
+  platform: CrawlPlatform | null;
+  id: string | null;
+  type: 'video' | 'photo';
+  desc: string;
+  status: 'pending' | 'running' | 'done' | 'exists' | 'skipped' | 'failed';
+  error: string | null;
+  file: string | null;
+  size: number | null;
+}
+export interface DownloadJob {
+  id: string;
+  type: 'download';
+  status: 'queued' | 'running' | 'done' | 'failed';
+  items: DownloadItem[];
+  message: string | null;
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
 export interface CrawlCookieStatus { count: number; loggedIn: boolean; updatedAt: string; appliedAt: string | null }
 
 export const crawlerAPI = {
   start: (urls: string[], max: number): Promise<{ success: boolean; message: string; data: CrawlJob }> =>
     request(API_ENDPOINTS.CRAWLER.JOBS, { method: 'POST', body: JSON.stringify({ urls, max }) }),
   get: (id: string): Promise<{ success: boolean; data: CrawlJob }> => request(API_ENDPOINTS.CRAWLER.JOB(id)),
+  download: (urls: string[]): Promise<{ success: boolean; message: string; data: DownloadJob }> =>
+    request(API_ENDPOINTS.CRAWLER.DOWNLOADS, { method: 'POST', body: JSON.stringify({ urls }) }),
+  getDownload: (id: string): Promise<{ success: boolean; data: DownloadJob }> => request(API_ENDPOINTS.CRAWLER.JOB(id)),
   sounds: (): Promise<{ success: boolean; data: SoundFile[] }> => request(API_ENDPOINTS.CRAWLER.SOUNDS),
   uploadSound: async (file: File): Promise<{ success: boolean; message: string; data: SoundFile }> => {
     const form = new FormData();

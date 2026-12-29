@@ -65,6 +65,7 @@ export const API_ENDPOINTS = {
   CRAWLER: {
     JOBS: '/api/v1/crawler/jobs',
     JOB: (id: string) => `/api/v1/crawler/jobs/${id}`,
+    DOWNLOADS: '/api/v1/crawler/downloads',
     SOUNDS: '/api/v1/crawler/sounds',
     SCHEDULE: '/api/v1/crawler/schedule',
     SCHEDULE_PREVIEW: '/api/v1/crawler/schedule/preview',

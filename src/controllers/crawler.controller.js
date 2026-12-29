@@ -39,18 +39,6 @@ exports.get = (req, res) => {
   return res.json(successResponse(job));
 };
 
-/** GET /api/v1/crawler/jobs/:id/uploads → { [uploadId]: { status, videoUrl, error } } (trạng thái upload YouTube) */
-exports.uploads = async (req, res) => {
-  try {
-    const job = crawler.getJob(req.params.id);
-    if (!job) return res.status(404).json(errorResponse('Không tìm thấy job'));
-    const ids = (job.items || []).map(i => i.uploadId).filter(Boolean);
-    return res.json(successResponse(await require('../services/video.publish.service').uploadStates(ids)));
-  } catch (e) {
-    return res.status(500).json(errorResponse(e.message));
-  }
-};
-
 /** GET /api/v1/crawler/cookies  → { tiktok: { count, loggedIn, updatedAt, appliedAt } | null, douyin: ... } */
 exports.cookieStatus = (req, res) => res.json(successResponse(crawler.cookieStatus()));
 
@@ -66,54 +54,6 @@ exports.saveCookies = (req, res) => {
 
 /** DELETE /api/v1/crawler/cookies/:platform */
 exports.clearCookies = (req, res) => res.json(successResponse(crawler.clearCookies(req.params.platform), 'Đã xoá cookie đã lưu'));
-
-/**
- * POST /api/v1/crawler/downloads
- * { items: CrawledVideo[] }  (từ kết quả crawl) hoặc { urls: string[] | string }  (link video dán tay)
- */
-exports.download = (req, res) => {
-  try {
-    let { items, urls, outro } = req.body || {};
-    if (!items) {
-      if (typeof urls === 'string') urls = urls.split(/\r?\n/);
-      items = (Array.isArray(urls) ? urls : []).map(u => String(u).trim()).filter(Boolean).map(url => ({ url }));
-    }
-    const job = crawler.createDownloadJob(items, { outro: outro || null });
-    return res.json(successResponse(job, `Đã xếp hàng tải ${job.items.length} video${job.outro ? ` (ghép ${job.outro} vào cuối)` : ''}`));
-  } catch (e) {
-    return res.status(400).json(errorResponse(e.message));
-  }
-};
-
-/**
- * POST /api/v1/crawler/publish
- * { items: [{ url, id?, desc?, type?, createTime? }] | urls, accountId, outro?, scheduleStart?, intervalMinutes?,
- *   descriptionExtra?, includeSource?, oldestFirst? }
- * Tải từng video → ghép âm thanh → xếp vào hàng đợi upload YouTube của kênh `accountId`, hẹn giờ công khai.
- */
-exports.publish = async (req, res) => {
-  try {
-    const b = req.body || {};
-    let items = b.items;
-    if (!items) {
-      let urls = b.urls;
-      if (typeof urls === 'string') urls = urls.split(/\r?\n/);
-      items = (Array.isArray(urls) ? urls : []).map(u => String(u).trim()).filter(Boolean).map(url => ({ url }));
-    }
-    if (!Array.isArray(items) || !items.length) return res.status(400).json(errorResponse('Chưa có video nào để đăng'));
-    if (b.oldestFirst) items = [...items].reverse();
-    const publisher = require('../services/video.publish.service');
-    const plan = await publisher.createPlan({
-      accountId: b.accountId, scheduleStart: b.scheduleStart || null, intervalMinutes: b.intervalMinutes,
-      descriptionExtra: b.descriptionExtra, includeSource: b.includeSource, total: items.length,
-    });
-    const job = crawler.createDownloadJob(items, { outro: b.outro || null, publish: plan });
-    plan.total = job.items.length;
-    return res.json(successResponse(job, `Đã xếp hàng ${job.items.length} video để tải và đăng lên ${plan.email}`));
-  } catch (e) {
-    return res.status(400).json(errorResponse(e.message));
-  }
-};
 
 /** POST /api/v1/crawler/jobs/:id/cancel  — job tải dừng sau video đang tải dở */
 exports.cancel = (req, res) => {
@@ -165,4 +105,56 @@ exports.uploadSound = (req, res) => {
       return res.status(400).json(errorResponse(e.message));
     }
   });
+};
+
+// ─── Hẹn giờ đăng từ file CSV (link_video, channel_name, time) ───────────────
+
+const schedule = require('../services/video.schedule.service');
+
+/** POST /api/v1/crawler/schedule/preview { rows:[{link,channelName,time}] } → kiểm tra từng dòng, không ghi DB */
+exports.schedulePreview = async (req, res) => {
+  try {
+    return res.json(successResponse(await schedule.validate((req.body || {}).rows)));
+  } catch (e) {
+    return res.status(400).json(errorResponse(e.message));
+  }
+};
+
+/** POST /api/v1/crawler/schedule { rows } → tạo bản ghi hẹn giờ cho các dòng hợp lệ */
+exports.scheduleCreate = async (req, res) => {
+  try {
+    const r = await schedule.create((req.body || {}).rows);
+    return res.json(successResponse(r, r.created ? `Đã hẹn giờ ${r.created} video${r.skipped ? ` (bỏ ${r.skipped} dòng lỗi)` : ''}` : 'Không có dòng nào hợp lệ'));
+  } catch (e) {
+    return res.status(400).json(errorResponse(e.message));
+  }
+};
+
+/** GET /api/v1/crawler/scheduled → các bản ghi hẹn giờ + trạng thái */
+exports.scheduleList = async (req, res) => {
+  try {
+    return res.json(successResponse(await schedule.list()));
+  } catch (e) {
+    return res.status(500).json(errorResponse(e.message));
+  }
+};
+
+/** DELETE /api/v1/crawler/scheduled/:id */
+exports.scheduleRemove = async (req, res) => {
+  try {
+    await schedule.remove(req.params.id);
+    return res.json(successResponse({ id: Number(req.params.id) }, 'Đã xoá'));
+  } catch (e) {
+    return res.status(400).json(errorResponse(e.message));
+  }
+};
+
+/** POST /api/v1/crawler/scheduled/:id/retry */
+exports.scheduleRetry = async (req, res) => {
+  try {
+    await schedule.retry(req.params.id);
+    return res.json(successResponse({ id: Number(req.params.id) }, 'Đã xếp chạy lại'));
+  } catch (e) {
+    return res.status(400).json(errorResponse(e.message));
+  }
 };

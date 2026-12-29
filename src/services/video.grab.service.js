@@ -72,15 +72,14 @@ class VideoGrabService {
     this.parseVideoUrl = parseVideoUrl;
   }
 
-  /** Chạy 1 job tải (gọi từ hàng đợi của video.crawler.service). */
-  async run(job) {
+  /** getPage(platform) → { page, ua }: Chrome crawler chỉ mở khi cần (Douyin, hoặc TikTok khi yt-dlp không dùng được) */
+  _pageGetter() {
     const crawler = require('./video.crawler.service');
     const browserService = require('./browser.service');
-    // Chrome chỉ mở khi cần (Douyin, hoặc TikTok khi yt-dlp không dùng được)
     let page = null;
     let ua = null;
     const cookiesApplied = new Set();
-    const getPage = async (platform) => {
+    return async (platform) => {
       if (!page) {
         ({ page } = await browserService.launchBrowser(false, crawler.CRAWLER_PROFILE));
         ua = await page.browser().userAgent();
@@ -91,6 +90,25 @@ class VideoGrabService {
       }
       return { page, ua };
     };
+  }
+
+  /**
+   * Tải 1 video từ link (dùng bởi hàng đợi upload hẹn giờ).
+   * @returns {Promise<{ file: string, item: object }>} file = đường dẫn tuyệt đối; item.desc = caption nếu lấy được
+   */
+  async fetchOne(link, onMessage = () => {}) {
+    const p = parseVideoUrl(link);
+    if (p.error) throw new Error(p.error);
+    const item = { ...p, desc: '', media: [], status: 'running', author: null };
+    await this._grabOne(this._pageGetter(), item, onMessage);
+    if (item.status === 'skipped') throw new Error(item.error || 'Không tải được (bài ảnh?)');
+    if (!item.file) throw new Error(item.error || 'Tải thất bại');
+    return { file: path.join(ROOT, item.file), item };
+  }
+
+  /** Chạy 1 job tải (gọi từ hàng đợi của video.crawler.service). */
+  async run(job) {
+    const getPage = this._pageGetter();
     const publisher = require('./video.publish.service');
     const todo = job.items.filter(i => i.status === 'pending');
     console.log(`⬇️ [GRAB] Job ${job.id}: ${todo.length} link`);
@@ -200,7 +218,9 @@ class VideoGrabService {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         onMessage(attempt === 1 ? 'đang tải (yt-dlp)' : 'thử lại (yt-dlp)');
-        const file = await ytdlp.download(item.url, dest);
+        const meta = {};
+        const file = await ytdlp.download(item.url, dest, meta);
+        item.desc = item.desc || meta.description || meta.title || '';
         // Bài ảnh: yt-dlp chỉ tải được nhạc nền (.m4a/.mp3) → không phải video
         if (path.extname(file).toLowerCase() !== '.mp4') {
           try { fs.unlinkSync(file); } catch (_) { /* ignore */ }

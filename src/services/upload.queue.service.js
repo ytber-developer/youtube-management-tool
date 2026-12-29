@@ -150,8 +150,11 @@ async function cronTick() {
 
 // ─── Video uploader ───────────────────────────────────────────────────────────
 
+const SOCIAL_LINK = /^(https?:\/\/)?([\w-]+\.)*(tiktok|douyin)\.com\//i;
+
 async function uploadVideo(video, account, options) {
   let filePath = video.local_file_path || null;
+  const extraFiles = []; // file trung gian (bản gốc trước khi ghép âm thanh) — xoá cùng file upload
 
   // Phase 1: Download (if URL-based and no local file yet)
   const needsDownload = !filePath && video.source_url && video.source_url !== 'uploaded-file';
@@ -163,22 +166,40 @@ async function uploadVideo(video, account, options) {
     });
 
     try {
-      const downloadService = new VideoDownloadService(account.email);
-      const result = await downloadService.downloadVideo(video.source_url, {
-        // For Google Drive links, try downloading with the target account profile
-        // so both public and account-only shared links can work.
-        profileEmail: account.email
-      });
-
-      if (!result.success) {
-        await video.update({ status: 'failed', error_message: result.message || 'Download failed' });
-        console.log(`   ❌ Download failed: ${result.message}`);
-        return;
-      }
-
-      filePath = result.data.filePath;
       const extra = {};
-      if (!video.title && result.data.title) extra.title = result.data.title;
+      if (SOCIAL_LINK.test(video.source_url)) {
+        // TikTok/Douyin: tải không cần Chrome (yt-dlp / trang share), rồi ghép 1 âm thanh ngẫu nhiên (nếu campaign bật)
+        const { file, item } = await require('./video.grab.service').fetchOne(video.source_url, m => console.log(`   ⬇️ ${m}`));
+        filePath = file;
+        const cap = require('./video.publish.service').splitCaption(item.desc, video.title);
+        extra.title = cap.title;
+        if (cap.text) extra.video_description = cap.text.slice(0, 5000);
+        if (cap.tags.length) extra.tags = cap.tags;
+        if (options.randomOutro) {
+          const outro = require('./video.outro.service');
+          const sound = outro.pickRandom();
+          console.log(`   🎲 Âm thanh ngẫu nhiên: ${sound}`);
+          const r = await outro.apply(file, sound);
+          extraFiles.push(file);
+          filePath = r.file;
+        }
+      } else {
+        const downloadService = new VideoDownloadService(account.email);
+        const result = await downloadService.downloadVideo(video.source_url, {
+          // For Google Drive links, try downloading with the target account profile
+          // so both public and account-only shared links can work.
+          profileEmail: account.email
+        });
+
+        if (!result.success) {
+          await video.update({ status: 'failed', error_message: result.message || 'Download failed' });
+          console.log(`   ❌ Download failed: ${result.message}`);
+          return;
+        }
+
+        filePath = result.data.filePath;
+        if (!video.title && result.data.title) extra.title = result.data.title;
+      }
       await video.update({ local_file_path: filePath, downloaded_at: new Date(), ...extra });
       console.log(`   ✅ Downloaded: ${filePath}`);
 
@@ -220,7 +241,7 @@ async function uploadVideo(video, account, options) {
 
     // Video content (content/<date>/<folder>/final.mp4) là file nguồn của pipeline → không bao giờ xoá
     if (options.deleteAfterUpload !== false && !video.content_id) {
-      _deleteFile(filePath);
+      { _deleteFile(filePath); extraFiles.forEach(_deleteFile); }
     }
 
     if (uploadResult.success) {
@@ -244,7 +265,7 @@ async function uploadVideo(video, account, options) {
 
   } catch (err) {
     if (options.deleteAfterUpload !== false && !video.content_id) {
-      _deleteFile(filePath);
+      { _deleteFile(filePath); extraFiles.forEach(_deleteFile); }
     }
     await video.update({ status: 'failed', error_message: err.message });
     console.error(`   ❌ Upload error:`, err.message);

@@ -88,6 +88,19 @@ class VideoOutroService {
     return out;
   }
 
+  /** Tên các file .wav trong sounds/ (không đọc nội dung, nhanh) */
+  soundNames() {
+    fs.mkdirSync(SOUNDS_DIR, { recursive: true });
+    return fs.readdirSync(SOUNDS_DIR).filter(f => f.toLowerCase().endsWith(SOUND_EXT) && !f.startsWith('.')).sort();
+  }
+
+  /** Chọn ngẫu nhiên 1 file .wav trong sounds/ */
+  pickRandom() {
+    const names = this.soundNames();
+    if (!names.length) throw new Error('Thư mục sounds/ chưa có file .wav nào');
+    return names[Math.floor(Math.random() * names.length)];
+  }
+
   /** Tên file → đường dẫn tuyệt đối trong sounds/; chặn tên có đường dẫn (../). */
   resolveSound(name) {
     const n = String(name || '');

@@ -11,16 +11,7 @@ router.get('/jobs', crawlerController.list);
 /** @route GET  /api/v1/crawler/jobs/:id  Tiến độ + video của 1 job */
 router.get('/jobs/:id', crawlerController.get);
 
-/** @route POST /api/v1/crawler/downloads        Tải video ({ items } từ kết quả crawl hoặc { urls }) */
-router.post('/downloads', crawlerController.download);
-
-/** @route POST /api/v1/crawler/publish         Tải + ghép âm thanh + xếp lịch đăng lên YouTube (xem controller) */
-router.post('/publish', crawlerController.publish);
-
-/** @route GET  /api/v1/crawler/jobs/:id/uploads  Trạng thái upload YouTube của các video trong job */
-router.get('/jobs/:id/uploads', crawlerController.uploads);
-
-/** @route POST /api/v1/crawler/jobs/:id/cancel   Dừng job tải */
+/** @route POST /api/v1/crawler/jobs/:id/cancel   Dừng job crawl */
 router.post('/jobs/:id/cancel', crawlerController.cancel);
 
 /** @route GET    /api/v1/crawler/sounds   File .wav có thể ghép vào cuối video */
@@ -37,5 +28,20 @@ router.put('/cookies/:platform', crawlerController.saveCookies);
 
 /** @route DELETE /api/v1/crawler/cookies/:platform  Xoá cookie đã lưu */
 router.delete('/cookies/:platform', crawlerController.clearCookies);
+
+/** @route POST   /api/v1/crawler/schedule/preview  Kiểm tra file CSV hẹn giờ ({ rows }), không ghi DB */
+router.post('/schedule/preview', crawlerController.schedulePreview);
+
+/** @route POST   /api/v1/crawler/schedule          Tạo bản ghi hẹn giờ ({ rows: [{ link, channelName, time }] }) */
+router.post('/schedule', crawlerController.scheduleCreate);
+
+/** @route GET    /api/v1/crawler/scheduled         Các bản ghi hẹn giờ + trạng thái */
+router.get('/scheduled', crawlerController.scheduleList);
+
+/** @route DELETE /api/v1/crawler/scheduled/:id     Xoá bản ghi (không xoá khi đang chạy) */
+router.delete('/scheduled/:id', crawlerController.scheduleRemove);
+
+/** @route POST   /api/v1/crawler/scheduled/:id/retry  Chạy lại bản ghi lỗi */
+router.post('/scheduled/:id/retry', crawlerController.scheduleRetry);
 
 module.exports = router;

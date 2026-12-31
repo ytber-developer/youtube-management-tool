@@ -99,18 +99,24 @@ class YtdlpService {
    * Tải 1 video: bản H.264 nét nhất (không watermark — bản "download" có watermark bị yt-dlp xếp cuối).
    * @param {string} url
    * @param {string} destNoExt  đường dẫn file, chưa có đuôi
+   * @param {object} [info]  nếu truyền vào, được điền { id, description, title, uploader } của video
    * @returns {Promise<string>} đường dẫn file đã tải
    */
-  async download(url, destNoExt) {
+  async download(url, destNoExt, info = null) {
     const bin = await this.bin();
     if (!bin) throw new Error('Chưa cài yt-dlp');
     fs.mkdirSync(path.dirname(destNoExt), { recursive: true });
     const { stdout } = await run(bin, [
       '--impersonate', 'chrome', '--no-playlist', '--no-warnings', '--no-progress',
       '-S', 'vcodec:h264,res,br', '--merge-output-format', 'mp4',
-      '-o', `${destNoExt}.%(ext)s`, '--print', 'after_move:filepath', url,
+      '-o', `${destNoExt}.%(ext)s`,
+      '--print', 'after_move:INFO:%(.{id,description,title,uploader})j',
+      '--print', 'after_move:filepath', url,
     ], { timeout: 10 * 60 * 1000 });
-    const file = stdout.trim().split('\n').pop();
+    const lines = stdout.trim().split('\n');
+    const infoLine = lines.find(l => l.startsWith('INFO:'));
+    if (info && infoLine) { try { Object.assign(info, JSON.parse(infoLine.slice(5))); } catch (_) { /* không có caption cũng được */ } }
+    const file = lines.filter(l => !l.startsWith('INFO:')).pop();
     if (!file || !fs.existsSync(file)) throw new Error('yt-dlp không trả về file');
     return file;
   }

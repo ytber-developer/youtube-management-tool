@@ -859,16 +859,26 @@ export interface CrawlJob {
   finishedAt: string | null;
 }
 
-export interface UploadState { status: 'pending' | 'downloading' | 'downloaded' | 'uploading' | 'completed' | 'failed' | 'skipped'; videoUrl: string | null; error: string | null }
-export interface PublishRequest {
-  items: { url: string; id?: string; type?: string; desc?: string; createTime?: number | null }[];
-  accountId: number;
-  outro?: string | null;
-  scheduleStart?: string | null; // ISO; bỏ trống = công khai ngay
-  intervalMinutes?: number;
-  descriptionExtra?: string;
-  includeSource?: boolean;
-  oldestFirst?: boolean;
+export interface ScheduleRowInput { link: string; channelName: string; time: string }
+export interface ScheduleCheckRow extends ScheduleRowInput {
+  index: number;
+  ok: boolean;
+  error: string | null;
+  at?: string | null; // ISO UTC của giờ chạy (null = chạy ngay)
+  videoId?: string;
+  platform?: CrawlPlatform;
+  email?: string;
+}
+export interface ScheduledVideo {
+  id: number;
+  link: string;
+  channelName: string;
+  email: string;
+  scheduledAt: string | null; // giờ VN dạng trần, vd 2026-12-30T14:00:00
+  status: 'pending' | 'downloading' | 'downloaded' | 'uploading' | 'completed' | 'failed' | 'skipped';
+  title: string | null;
+  videoUrl: string | null;
+  error: string | null;
 }
 
 export interface SoundFile { name: string; size: number; duration: number | null }
@@ -883,17 +893,12 @@ export interface DownloadItem {
   error: string | null;
   file: string | null;
   size: number | null;
-  uploadId?: number | null;
-  publishAt?: string | null;
-  title?: string;
 }
 export interface DownloadJob {
   id: string;
   type: 'download';
   status: 'queued' | 'running' | 'done' | 'failed';
   items: DownloadItem[];
-  outro?: string | null;
-  publish?: { accountId: number; email: string; channelName: string | null; scheduleStart: string | null; intervalMinutes: number; created: number; total: number; campaignId: number | null } | null;
   message: string | null;
   error: string | null;
   createdAt: string;
@@ -906,12 +911,11 @@ export const crawlerAPI = {
   start: (urls: string[], max: number): Promise<{ success: boolean; message: string; data: CrawlJob }> =>
     request(API_ENDPOINTS.CRAWLER.JOBS, { method: 'POST', body: JSON.stringify({ urls, max }) }),
   get: (id: string): Promise<{ success: boolean; data: CrawlJob }> => request(API_ENDPOINTS.CRAWLER.JOB(id)),
-  download: (body: ({ items: CrawledVideo[] } | { urls: string[] }) & { outro?: string | null }): Promise<{ success: boolean; message: string; data: DownloadJob }> =>
-    request(API_ENDPOINTS.CRAWLER.DOWNLOADS, { method: 'POST', body: JSON.stringify(body) }),
-  publish: (body: PublishRequest): Promise<{ success: boolean; message: string; data: DownloadJob }> =>
-    request(API_ENDPOINTS.CRAWLER.PUBLISH, { method: 'POST', body: JSON.stringify(body) }),
-  uploadStates: (id: string): Promise<{ success: boolean; data: Record<string, UploadState> }> =>
-    request(API_ENDPOINTS.CRAWLER.JOB_UPLOADS(id)),
+  removeJob: (id: string): Promise<{ success: boolean; message: string }> =>
+    request(API_ENDPOINTS.CRAWLER.JOB(id), { method: 'DELETE' }),
+  download: (urls: string[]): Promise<{ success: boolean; message: string; data: DownloadJob }> =>
+    request(API_ENDPOINTS.CRAWLER.DOWNLOADS, { method: 'POST', body: JSON.stringify({ urls }) }),
+  getDownload: (id: string): Promise<{ success: boolean; data: DownloadJob }> => request(API_ENDPOINTS.CRAWLER.JOB(id)),
   sounds: (): Promise<{ success: boolean; data: SoundFile[] }> => request(API_ENDPOINTS.CRAWLER.SOUNDS),
   uploadSound: async (file: File): Promise<{ success: boolean; message: string; data: SoundFile }> => {
     const form = new FormData();
@@ -922,7 +926,15 @@ export const crawlerAPI = {
     if (!res.ok) throw new Error(json.message || `HTTP ${res.status}`);
     return json;
   },
-  getDownload: (id: string): Promise<{ success: boolean; data: DownloadJob }> => request(API_ENDPOINTS.CRAWLER.JOB(id)),
+  schedulePreview: (rows: ScheduleRowInput[]): Promise<{ success: boolean; data: ScheduleCheckRow[] }> =>
+    request(API_ENDPOINTS.CRAWLER.SCHEDULE_PREVIEW, { method: 'POST', body: JSON.stringify({ rows }) }),
+  schedule: (rows: ScheduleRowInput[]): Promise<{ success: boolean; message: string; data: { created: number; skipped: number; rows: ScheduleCheckRow[] } }> =>
+    request(API_ENDPOINTS.CRAWLER.SCHEDULE, { method: 'POST', body: JSON.stringify({ rows }) }),
+  scheduled: (): Promise<{ success: boolean; data: ScheduledVideo[] }> => request(API_ENDPOINTS.CRAWLER.SCHEDULED),
+  removeScheduled: (id: number): Promise<{ success: boolean; message: string }> =>
+    request(API_ENDPOINTS.CRAWLER.SCHEDULED_ITEM(id), { method: 'DELETE' }),
+  retryScheduled: (id: number): Promise<{ success: boolean; message: string }> =>
+    request(API_ENDPOINTS.CRAWLER.SCHEDULED_RETRY(id), { method: 'POST' }),
   cancel: (id: string): Promise<{ success: boolean; message: string }> =>
     request(API_ENDPOINTS.CRAWLER.CANCEL(id), { method: 'POST' }),
   cookieStatus: (): Promise<{ success: boolean; data: Record<CrawlPlatform, CrawlCookieStatus | null> }> =>

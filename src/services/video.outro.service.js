@@ -8,11 +8,11 @@ const { execFile } = require('child_process');
  *   - âm thanh bắt đầu phát ngay khi video gốc hết, và video kết thúc cùng lúc âm thanh kết thúc.
  * Tổng thời lượng = video gốc + file âm thanh. Hình được encode lại (libx264) vì phải thêm khung hình.
  *
- * File âm thanh để trong sounds/ (gitignored, upload qua giao diện hoặc thả tay vào thư mục).
+ * File âm thanh để trong downloads/sound/ (gitignored, thả tay vào thư mục hoặc upload qua API).
  */
 
 const ROOT = path.join(__dirname, '../..');
-const SOUNDS_DIR = path.join(ROOT, 'sounds');
+const SOUNDS_DIR = path.join(ROOT, 'downloads', 'sound');
 const SOUND_EXT = '.wav';
 
 function run(bin, args, timeout = 10 * 60 * 1000) {
@@ -42,7 +42,9 @@ class VideoOutroService {
       const cands = [envVal, `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`, name,
         ...(win ? [`C:\\ffmpeg\\bin\\${name}.exe`, `C:\\ProgramData\\chocolatey\\bin\\${name}.exe`,
           home && `${home}\\scoop\\shims\\${name}.exe`] : [])].filter(Boolean);
-      for (const c of cands) {
+      // Bản đi kèm theo npm install (ffmpeg-static, @ffprobe-installer/ffprobe) — dùng khi máy chưa cài ffmpeg
+      try { cands.push(name === 'ffmpeg' ? require('ffmpeg-static') : require('@ffprobe-installer/ffprobe').path); } catch (_) { /* chưa cài gói */ }
+      for (const c of cands.filter(Boolean)) {
         if (path.isAbsolute(c) && !fs.existsSync(c)) continue;
         try { await run(c, ['-version'], 10000); return c; } catch (_) { /* thử cái tiếp */ }
       }
@@ -72,7 +74,7 @@ class VideoOutroService {
     };
   }
 
-  /** Danh sách file âm thanh trong sounds/ (kèm thời lượng). */
+  /** Danh sách file âm thanh trong downloads/sound/ (kèm thời lượng). */
   async listSounds() {
     fs.mkdirSync(SOUNDS_DIR, { recursive: true });
     const names = fs.readdirSync(SOUNDS_DIR).filter(f => f.toLowerCase().endsWith(SOUND_EXT) && !f.startsWith('.')).sort();
@@ -86,7 +88,20 @@ class VideoOutroService {
     return out;
   }
 
-  /** Tên file → đường dẫn tuyệt đối trong sounds/; chặn tên có đường dẫn (../). */
+  /** Tên các file .wav trong downloads/sound/ (không đọc nội dung, nhanh) */
+  soundNames() {
+    fs.mkdirSync(SOUNDS_DIR, { recursive: true });
+    return fs.readdirSync(SOUNDS_DIR).filter(f => f.toLowerCase().endsWith(SOUND_EXT) && !f.startsWith('.')).sort();
+  }
+
+  /** Chọn ngẫu nhiên 1 file .wav trong downloads/sound/ */
+  pickRandom() {
+    const names = this.soundNames();
+    if (!names.length) throw new Error('Thư mục downloads/sound/ chưa có file .wav nào');
+    return names[Math.floor(Math.random() * names.length)];
+  }
+
+  /** Tên file → đường dẫn tuyệt đối trong downloads/sound/; chặn tên có đường dẫn (../). */
   resolveSound(name) {
     const n = String(name || '');
     if (!n || n !== path.basename(n) || !n.toLowerCase().endsWith(SOUND_EXT)) throw new Error(`Tên file âm thanh không hợp lệ: ${n}`);

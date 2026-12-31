@@ -71,6 +71,16 @@ exports.download = (req, res) => {
   }
 };
 
+/** DELETE /api/v1/crawler/jobs/:id  — xoá job + dữ liệu crawl đã lưu (sau khi đã tải CSV) */
+exports.removeJob = (req, res) => {
+  try {
+    crawler.deleteJob(req.params.id);
+    return res.json(successResponse({ id: req.params.id }, 'Đã xoá dữ liệu'));
+  } catch (e) {
+    return res.status(400).json(errorResponse(e.message));
+  }
+};
+
 /** POST /api/v1/crawler/jobs/:id/cancel  — job tải dừng sau video đang tải dở */
 exports.cancel = (req, res) => {
   const job = crawler.getJob(req.params.id);

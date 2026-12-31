@@ -911,6 +911,8 @@ export const crawlerAPI = {
   start: (urls: string[], max: number): Promise<{ success: boolean; message: string; data: CrawlJob }> =>
     request(API_ENDPOINTS.CRAWLER.JOBS, { method: 'POST', body: JSON.stringify({ urls, max }) }),
   get: (id: string): Promise<{ success: boolean; data: CrawlJob }> => request(API_ENDPOINTS.CRAWLER.JOB(id)),
+  removeJob: (id: string): Promise<{ success: boolean; message: string }> =>
+    request(API_ENDPOINTS.CRAWLER.JOB(id), { method: 'DELETE' }),
   download: (urls: string[]): Promise<{ success: boolean; message: string; data: DownloadJob }> =>
     request(API_ENDPOINTS.CRAWLER.DOWNLOADS, { method: 'POST', body: JSON.stringify({ urls }) }),
   getDownload: (id: string): Promise<{ success: boolean; data: DownloadJob }> => request(API_ENDPOINTS.CRAWLER.JOB(id)),

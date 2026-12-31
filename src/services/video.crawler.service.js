@@ -265,6 +265,21 @@ class VideoCrawlerService {
     return this.jobs.get(id) || null;
   }
 
+  /** Xoá job crawl (bộ nhớ) + file kết quả downloads/crawls/*.json của nó. Không xoá job đang chạy. */
+  deleteJob(id) {
+    const job = this.jobs.get(id);
+    if (!job) return false;
+    if (job.status === 'running' || job.status === 'queued') throw new Error('Job đang chạy, chưa xoá được');
+    for (const t of job.targets || []) {
+      if (!t.savedTo) continue;
+      const f = path.isAbsolute(t.savedTo) ? t.savedTo : path.join(__dirname, '../..', t.savedTo);
+      // chỉ xoá file nằm trong thư mục kết quả
+      if (path.dirname(path.resolve(f)) === path.resolve(RESULT_DIR)) { try { fs.unlinkSync(f); } catch (_) { /* không còn */ } }
+    }
+    this.jobs.delete(id);
+    return true;
+  }
+
   listJobs() {
     return [...this.jobs.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }

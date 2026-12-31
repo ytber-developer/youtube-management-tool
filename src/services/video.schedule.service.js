@@ -6,7 +6,7 @@ const { UploadedVideo, UploadCampaign, AccountYoutube } = require('../models');
  *
  * Nạp file chỉ tạo các bản ghi UploadedVideo (status pending, scheduled_start_at = giờ hẹn, chưa tải gì).
  * Đến giờ, hàng đợi upload (upload.queue.service) tự tải video theo link, ghép 1 âm thanh .wav NGẪU NHIÊN
- * trong sounds/ vào cuối, upload lên kênh và công khai ngay, rồi xoá file tạm.
+ * trong downloads/sound/ vào cuối, upload lên kênh và công khai ngay, rồi xoá file tạm.
  *
  * Giờ trong file là GIỜ VIỆT NAM (hàng đợi cũng tính theo giờ VN +7 cố định, không phụ thuộc múi giờ máy).
  * Giờ trống = chạy ngay. Giờ đã qua = chạy ngay khi tới lượt.
@@ -104,7 +104,7 @@ class VideoScheduleService {
   /** Tạo bản ghi hẹn giờ cho các dòng hợp lệ (dòng lỗi bị bỏ qua và trả lại kèm lý do) */
   async create(rows) {
     const outro = require('./video.outro.service');
-    if (!outro.soundNames().length) throw new Error('Thư mục sounds/ chưa có file .wav nào — thêm âm thanh trước khi nạp');
+    if (!outro.soundNames().length) throw new Error('Thư mục downloads/sound/ chưa có file .wav nào — thêm âm thanh trước khi nạp');
 
     const checked = await this.validate(rows);
     const good = checked.filter(r => r.ok);

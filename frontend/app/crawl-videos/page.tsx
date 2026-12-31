@@ -3,9 +3,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link2, Loader2, Play, Trash2 } from 'lucide-react';
 import CrawlSchedulePanel from '@/components/CrawlSchedulePanel';
-import { crawlerAPI, CrawlJob, CrawlPlatform, CrawlCookieStatus } from '@/lib/api';
+import { accountsAPI, crawlerAPI, Account, CrawlJob, CrawlPlatform, CrawlCookieStatus } from '@/lib/api';
 
 const LAST_JOB_KEY = 'crawl-videos:lastJob';
+const FILL_KEY = 'crawl-videos:csvFill';
+
+interface Fill { channel: string; start: string; every: number; unit: 'm' | 'h' }
+const DEFAULT_FILL: Fill = { channel: '', start: '', every: 2, unit: 'h' };
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** "2026-12-30T14:00" + k × khoảng cách → "2026-12-30 14:00" (cộng thuần số học, giờ VN) */
+function slotTime(f: Fill, k: number) {
+  const m = f.start.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!m) return '';
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) + k * f.every * (f.unit === 'h' ? 60 : 1) * 60000);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+}
 
 function saveFile(name: string, text: string, type: string) {
   const blob = new Blob([text], { type });
@@ -16,10 +28,10 @@ function saveFile(name: string, text: string, type: string) {
   URL.revokeObjectURL(a.href);
 }
 
-/** CSV để nạp vào ô "Hẹn giờ đăng": link_video, channel_name, time (hai cột sau để trống, điền sau) */
-function toCsv(urls: string[]) {
+/** CSV để nạp vào mục 2: link_video, channel_name, time (điền sẵn nếu đã nhập, không thì để trống) */
+function toCsv(urls: string[], f: Fill) {
   const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
-  return '\ufeff' + ['link_video,channel_name,time', ...urls.map(u => [esc(u), '""', '""'].join(','))].join('\n');
+  return '\ufeff' + ['link_video,channel_name,time', ...urls.map((u, k) => [esc(u), esc(f.channel), esc(slotTime(f, k))].join(','))].join('\n');
 }
 
 function CookiePanel() {
@@ -109,6 +121,21 @@ export default function CrawlVideosPage() {
   const [starting, setStarting] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishing = useRef<string | null>(null);
+  const [fill, setFill] = useState<Fill>(DEFAULT_FILL);
+  const fillRef = useRef<Fill>(DEFAULT_FILL);
+  const [channels, setChannels] = useState<string[]>([]);
+  useEffect(() => {
+    try { const v = localStorage.getItem(FILL_KEY); if (v) { const f = { ...DEFAULT_FILL, ...JSON.parse(v) }; setFill(f); fillRef.current = f; } } catch { /* ignore */ }
+    accountsAPI.getAccounts({ page: 1, limit: 5000 })
+      .then(r => setChannels(Array.from(new Set((r.data || []).map((a: Account) => a.channelName).filter(Boolean))) as string[]))
+      .catch(() => {});
+  }, []);
+  const changeFill = (patch: Partial<Fill>) => {
+    const f = { ...fill, ...patch };
+    setFill(f);
+    fillRef.current = f;
+    try { localStorage.setItem(FILL_KEY, JSON.stringify(f)); } catch { /* ignore */ }
+  };
 
   /** Job xong → tải CSV về luôn → xoá dữ liệu crawl trên máy chủ */
   const finish = useCallback(async (j: CrawlJob) => {
@@ -118,7 +145,7 @@ export default function CrawlVideosPage() {
     for (const t of j.targets) for (const v of t.videos) if (v.type === 'video' && !urls.includes(v.url)) urls.push(v.url);
     const errors = j.targets.filter(t => t.error).map(t => `${t.input}: ${t.error}`);
     if (urls.length) {
-      saveFile(`links_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.csv`, toCsv(urls), 'text/csv');
+      saveFile(`links_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.csv`, toCsv(urls, fillRef.current), 'text/csv');
     }
     await crawlerAPI.removeJob(j.id).catch(() => {});
     try { localStorage.removeItem(LAST_JOB_KEY); } catch { /* ignore */ }
@@ -194,8 +221,25 @@ export default function CrawlVideosPage() {
           </button>
           {busy && <span className="text-sm text-blue-700">{job?.message || 'Đang lấy link…'}{found ? ` · ${found} link` : ''}</span>}
         </div>
+        <div className="flex flex-wrap items-center gap-3 text-sm border-t pt-3">
+          <span className="text-gray-600">Điền sẵn vào file:</span>
+          <label className="flex items-center gap-2 text-gray-700">Tên kênh
+            <input list="crawl-channels" value={fill.channel} onChange={e => changeFill({ channel: e.target.value })}
+              placeholder="channel_name" className="border rounded px-2 py-1 w-52" />
+            <datalist id="crawl-channels">{channels.map(n => <option key={n} value={n} />)}</datalist>
+          </label>
+          <label className="flex items-center gap-2 text-gray-700">Giờ đầu (giờ VN)
+            <input type="datetime-local" value={fill.start} onChange={e => changeFill({ start: e.target.value })} className="border rounded px-2 py-1" />
+          </label>
+          <label className="flex items-center gap-2 text-gray-700">Cách nhau
+            <input type="number" min={1} value={fill.every} onChange={e => changeFill({ every: Math.max(1, Number(e.target.value) || 1) })} className="w-16 border rounded px-2 py-1" />
+            <select value={fill.unit} onChange={e => changeFill({ unit: e.target.value as 'm' | 'h' })} className="border rounded px-2 py-1">
+              <option value="m">phút</option><option value="h">giờ</option>
+            </select>
+          </label>
+        </div>
         {status && <div className={`text-sm ${status.ok ? 'text-green-700' : 'text-red-600'}`}>{status.text}</div>}
-        <p className="text-xs text-gray-500">Xong sẽ tự tải file <code>link_video,channel_name,time</code> về máy và xoá dữ liệu crawl. Điền <code>channel_name</code> và <code>time</code> (giờ VN) vào file rồi nạp ở mục 2.</p>
+        <p className="text-xs text-gray-500">Xong sẽ tự tải file <code>link_video,channel_name,time</code> về máy và xoá dữ liệu crawl. Để trống ô nào thì cột đó trong file để trống, tự điền sau (giờ VN) rồi nạp ở mục 2. Giờ video thứ k = giờ đầu + k × khoảng cách.</p>
       </div>
 
       <CrawlSchedulePanel />

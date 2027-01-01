@@ -14,6 +14,9 @@ const { execFile } = require('child_process');
 const ROOT = path.join(__dirname, '../..');
 const SOUNDS_DIR = path.join(ROOT, 'downloads', 'sound');
 const SOUND_EXT = '.wav';
+const OUTRO_DIR = path.join(ROOT, 'downloads', 'outro'); // video đã ghép (tạm, xoá sau khi upload)
+// Video sau khi ghép phải dài hơn 3 phút (181 s cho chắc, tránh làm tròn xuống 3:00)
+const MIN_TOTAL_SECONDS = 184; // 181 + biên 3 s phòng khi cắt đuôi nhiễu (cleanEnd)
 
 function run(bin, args, timeout = 10 * 60 * 1000) {
   return new Promise((resolve, reject) => {
@@ -30,6 +33,7 @@ function run(bin, args, timeout = 10 * 60 * 1000) {
 class VideoOutroService {
   constructor() {
     this.SOUNDS_DIR = SOUNDS_DIR;
+    this.MIN_TOTAL_SECONDS = MIN_TOTAL_SECONDS;
     this._bins = null;
   }
 
@@ -118,7 +122,7 @@ class VideoOutroService {
   }
 
   /**
-   * Ghép sound vào cuối video.
+   * Ghép 1 sound vào cuối video.
    * @returns {Promise<{ file: string, skipped: boolean, duration: number }>}
    *   skipped = file đã ghép sẵn và còn mới hơn video + sound → không làm lại.
    */
@@ -131,30 +135,103 @@ class VideoOutroService {
         return { file: out, skipped: true, duration: (await this.probe(out)).duration };
       }
     }
+    const r = await this._render(videoFile, [soundFile], out);
+    return { file: out, skipped: false, duration: r.duration };
+  }
 
+  /**
+   * Ghép âm thanh NGẪU NHIÊN vào cuối video, đảm bảo tổng thời lượng > 3 phút:
+   * luôn nối ít nhất 1 sound; nếu video + sound vẫn ngắn hơn MIN_TOTAL thì nối thêm sound ngẫu nhiên khác
+   * (tránh lặp liền nhau, chỉ lặp lại khi đã dùng hết các file) cho tới khi đủ. Video đã dài thì chỉ nối 1 sound.
+   * Khung hình cuối đứng yên suốt phần âm thanh nối thêm. File ra: <outDir>/<tên video>__outro.mp4
+   * @param {string} videoFile
+   * @param {{ outDir?: string, minTotal?: number }} [opts]
+   * @returns {Promise<{ file: string, duration: number, sounds: string[] }>}
+   */
+  async applyRandom(videoFile, { outDir = OUTRO_DIR, minTotal = MIN_TOTAL_SECONDS } = {}) {
+    const names = this.soundNames();
+    if (!names.length) throw new Error('Thư mục downloads/sound/ chưa có file .wav nào');
+    const vi = await this.probe(videoFile);
+    if (!vi.hasVideo) throw new Error('File video không có hình');
+    const durations = new Map();
+    for (const n of names) {
+      try { const d = (await this.probe(this.resolveSound(n))).duration; if (d > 0) durations.set(n, d); } catch (_) { /* file hỏng → bỏ qua */ }
+    }
+    const usable = [...durations.keys()];
+    if (!usable.length) throw new Error('Không file .wav nào trong downloads/sound/ đọc được');
+
+    const chosen = [];
+    let total = vi.duration;
+    let bag = [];
+    while (chosen.length === 0 || (total < minTotal && chosen.length < 40)) {
+      if (!bag.length) {
+        bag = [...usable].sort(() => Math.random() - 0.5);
+        if (bag.length > 1 && bag[0] === chosen[chosen.length - 1]) bag.push(bag.shift()); // không lặp liền nhau
+      }
+      const n = bag.shift();
+      chosen.push(n);
+      total += durations.get(n);
+    }
+
+    fs.mkdirSync(outDir, { recursive: true });
+    const out = path.join(outDir, `${path.basename(videoFile, path.extname(videoFile))}__outro.mp4`);
+    const r = await this._render(videoFile, chosen.map(n => this.resolveSound(n)), out);
+    return { file: out, duration: r.duration, sounds: chosen };
+  }
+
+  /**
+   * Thời điểm kết thúc "sạch" của video: nếu trong TAIL_WINDOW giây cuối có một lần đổi cảnh đột ngột
+   * (thường là đoạn nhiễu/glitch ở đuôi), cắt tại đó; không có thì giữ nguyên độ dài.
+   */
+  async cleanEnd(ffmpeg, videoFile, duration) {
+    const TAIL_WINDOW = 2.5;
+    const start = Math.max(0, duration - TAIL_WINDOW);
+    try {
+      const stderr = await new Promise((resolve) => {
+        execFile(ffmpeg, ['-hide_banner', '-ss', start.toFixed(3), '-i', videoFile,
+          '-vf', "select='gt(scene,0.3)',showinfo", '-an', '-f', 'null', '-'],
+        { maxBuffer: 64 * 1024 * 1024, timeout: 120000 }, (err, so, se) => resolve(String(se || '')));
+      });
+      const cuts = [...stderr.matchAll(/pts_time:([0-9.]+)/g)].map(m => start + Number(m[1]))
+        .filter(t => t > start + 0.05 && t < duration - 0.02);
+      if (!cuts.length) return duration;
+      const cut = Math.min(...cuts) - 0.04; // lùi 1 khung để không dính khung đầu của đoạn nhiễu
+      return cut >= 1 ? cut : duration;
+    } catch (_) {
+      return duration;
+    }
+  }
+
+  /** Ghép lần lượt các file âm thanh vào cuối video; hình giữ khung cuối trong đúng tổng thời lượng âm thanh. */
+  async _render(videoFile, soundFiles, out) {
     const { ffmpeg } = await this.bins();
-    const [vi, si] = await Promise.all([this.probe(videoFile), this.probe(soundFile)]);
+    const vi = await this.probe(videoFile);
+    const sis = await Promise.all(soundFiles.map(f => this.probe(f)));
     if (!vi.hasVideo) throw new Error('File tải về không có hình');
-    if (!si.hasAudio || !(si.duration > 0)) throw new Error(`File âm thanh không đọc được: ${soundName}`);
-    const V = vi.duration;
-    const S = si.duration;
+    sis.forEach((si, i) => {
+      if (!si.hasAudio || !(si.duration > 0)) throw new Error(`File âm thanh không đọc được: ${path.basename(soundFiles[i])}`);
+    });
+    // Bỏ đuôi nhiễu/glitch của video (khung cuối thật thường là màn nhiễu) → đứng hình ở khung đẹp cuối cùng
+    const V = await this.cleanEnd(ffmpeg, videoFile, vi.duration);
+    const S = sis.reduce((a, si) => a + si.duration, 0);
     const total = V + S;
 
     // Phần tiếng gốc: đệm im lặng / cắt cho dài đúng bằng video, để âm thanh ghép bắt đầu ngay lúc video hết
     const fmt = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
-    const args = ['-y', '-loglevel', 'error', '-i', videoFile, '-i', soundFile];
+    const args = ['-y', '-loglevel', 'error', '-i', videoFile];
+    soundFiles.forEach(f => args.push('-i', f));
     let origAudio;
     if (vi.hasAudio) {
       origAudio = `[0:a]${fmt},apad=whole_dur=${V.toFixed(6)},atrim=end=${V.toFixed(6)},asetpts=PTS-STARTPTS[a0]`;
     } else {
       args.push('-f', 'lavfi', '-t', V.toFixed(6), '-i', 'anullsrc=r=48000:cl=stereo');
-      origAudio = `[2:a]${fmt},asetpts=PTS-STARTPTS[a0]`;
+      origAudio = `[${soundFiles.length + 1}:a]${fmt},asetpts=PTS-STARTPTS[a0]`;
     }
     const filter = [
-      `[0:v]tpad=stop_mode=clone:stop_duration=${S.toFixed(6)}[v]`,
+      `[0:v]trim=end=${V.toFixed(6)},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${S.toFixed(6)}[v]`,
       origAudio,
-      `[1:a]${fmt},asetpts=PTS-STARTPTS[a1]`,
-      '[a0][a1]concat=n=2:v=0:a=1[a]',
+      ...soundFiles.map((_, i) => `[${i + 1}:a]${fmt},asetpts=PTS-STARTPTS[s${i}]`),
+      `[a0]${soundFiles.map((_, i) => `[s${i}]`).join('')}concat=n=${soundFiles.length + 1}:v=0:a=1[a]`,
     ].join(';');
 
     const tmp = out.replace(/\.mp4$/, '') + '.part.mp4';
@@ -170,7 +247,7 @@ class VideoOutroService {
       try { fs.unlinkSync(tmp); } catch (_) { /* ignore */ }
       throw e;
     }
-    return { file: out, skipped: false, duration: total };
+    return { duration: total };
   }
 }
 

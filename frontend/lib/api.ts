@@ -121,6 +121,7 @@ export interface CreateUploadCampaignRequest {
   name?: string;
   visibility?: 'public' | 'unlisted' | 'private';
   scheduleDate?: string;
+  randomOutro?: boolean; // ghép âm thanh ngẫu nhiên vào cuối video (video sau khi ghép > 3 phút)
   videos: Array<{ sourceUrl: string; title?: string; description?: string; scheduledStartAt?: string }>;
 }
 
@@ -525,7 +526,7 @@ export const uploadAPI = {
     });
   },
 
-  createUploadCampaignFromFolder: (data: { id?: number; email?: string; folderPath: string; name?: string; visibility?: 'public' | 'unlisted' | 'private'; scheduleDate?: string; deleteAfterUpload?: boolean; videos?: Array<{ filePath?: string; fileName?: string; scheduledStartAt?: string }> }): Promise<{ success: boolean; message: string; data?: { id: number; name: string; status: string; totalVideos: number; folderPath: string; deleteAfterUpload: boolean } }> => {
+  createUploadCampaignFromFolder: (data: { id?: number; email?: string; folderPath: string; name?: string; visibility?: 'public' | 'unlisted' | 'private'; scheduleDate?: string; deleteAfterUpload?: boolean; randomOutro?: boolean; videos?: Array<{ filePath?: string; fileName?: string; scheduledStartAt?: string }> }): Promise<{ success: boolean; message: string; data?: { id: number; name: string; status: string; totalVideos: number; folderPath: string; deleteAfterUpload: boolean } }> => {
     return request(API_ENDPOINTS.UPLOAD.CAMPAIGNS_FOLDER, {
       method: 'POST',
       body: JSON.stringify(data),
@@ -533,7 +534,7 @@ export const uploadAPI = {
   },
 
   // Alias to support explicit folder-path endpoint
-  createUploadCampaignFromFolderPath: (data: { id?: number; email?: string; folderPath: string; name?: string; visibility?: 'public' | 'unlisted' | 'private'; scheduleDate?: string; deleteAfterUpload?: boolean; videos?: Array<{ filePath?: string; fileName?: string; scheduledStartAt?: string }> }): Promise<{ success: boolean; message: string; data?: { id: number; name: string; status: string; totalVideos: number; folderPath: string; deleteAfterUpload: boolean } }> => {
+  createUploadCampaignFromFolderPath: (data: { id?: number; email?: string; folderPath: string; name?: string; visibility?: 'public' | 'unlisted' | 'private'; scheduleDate?: string; deleteAfterUpload?: boolean; randomOutro?: boolean; videos?: Array<{ filePath?: string; fileName?: string; scheduledStartAt?: string }> }): Promise<{ success: boolean; message: string; data?: { id: number; name: string; status: string; totalVideos: number; folderPath: string; deleteAfterUpload: boolean } }> => {
     return request(API_ENDPOINTS.UPLOAD.CAMPAIGNS_FOLDER_PATH, {
       method: 'POST',
       body: JSON.stringify(data),

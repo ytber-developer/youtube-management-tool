@@ -154,7 +154,12 @@ const SOCIAL_LINK = /^(https?:\/\/)?([\w-]+\.)*(tiktok|douyin)\.com\//i;
 
 async function uploadVideo(video, account, options) {
   let filePath = video.local_file_path || null;
-  const extraFiles = []; // file trung gian (bản gốc trước khi ghép âm thanh) — xoá cùng file upload
+  const extraFiles = []; // bản gốc trước khi ghép âm thanh — xoá cùng file upload (theo deleteAfterUpload)
+  const generated = [];  // file do tool tạo ra (bản đã ghép âm thanh) — luôn xoá sau khi upload
+  const cleanup = () => {
+    generated.forEach(_deleteFile);
+    if (options.deleteAfterUpload !== false && !video.content_id) { _deleteFile(filePath); extraFiles.forEach(_deleteFile); }
+  };
 
   // Phase 1: Download (if URL-based and no local file yet)
   const needsDownload = !filePath && video.source_url && video.source_url !== 'uploaded-file';
@@ -175,14 +180,6 @@ async function uploadVideo(video, account, options) {
         extra.title = cap.title;
         if (cap.text) extra.video_description = cap.text.slice(0, 5000);
         if (cap.tags.length) extra.tags = cap.tags;
-        if (options.randomOutro) {
-          const outro = require('./video.outro.service');
-          const sound = outro.pickRandom();
-          console.log(`   🎲 Âm thanh ngẫu nhiên: ${sound}`);
-          const r = await outro.apply(file, sound);
-          extraFiles.push(file);
-          filePath = r.file;
-        }
       } else {
         const downloadService = new VideoDownloadService(account.email);
         const result = await downloadService.downloadVideo(video.source_url, {
@@ -215,6 +212,23 @@ async function uploadVideo(video, account, options) {
     return;
   }
 
+  // Ghép âm thanh ngẫu nhiên vào cuối (campaign bật randomOutro): video đã dài > 3 phút thì nối 1 sound,
+  // còn ngắn thì nối thêm cho tới khi tổng dài hơn 3 phút. Chạy lại sau crash: file đã ghép (__outro.mp4) thì bỏ qua.
+  if (options.randomOutro && !/__outro\.mp4$/i.test(filePath)) {
+    try {
+      const r = await require('./video.outro.service').applyRandom(filePath);
+      console.log(`   🎲 Ghép ${r.sounds.length} âm thanh ngẫu nhiên (${r.sounds.join(', ')}) → ${Math.round(r.duration)}s`);
+      extraFiles.push(filePath);
+      generated.push(r.file);
+      filePath = r.file;
+      await video.update({ local_file_path: filePath });
+    } catch (err) {
+      await video.update({ status: 'failed', error_message: `Ghép âm thanh lỗi: ${err.message}` });
+      console.error(`   ❌ Outro error:`, err.message);
+      return;
+    }
+  }
+
   // Phase 2: Upload
   await video.update({
     status: 'uploading',
@@ -240,9 +254,7 @@ async function uploadVideo(video, account, options) {
     );
 
     // Video content (content/<date>/<folder>/final.mp4) là file nguồn của pipeline → không bao giờ xoá
-    if (options.deleteAfterUpload !== false && !video.content_id) {
-      { _deleteFile(filePath); extraFiles.forEach(_deleteFile); }
-    }
+    cleanup();
 
     if (uploadResult.success) {
       await video.update({
@@ -264,9 +276,7 @@ async function uploadVideo(video, account, options) {
     }
 
   } catch (err) {
-    if (options.deleteAfterUpload !== false && !video.content_id) {
-      { _deleteFile(filePath); extraFiles.forEach(_deleteFile); }
-    }
+    cleanup();
     await video.update({ status: 'failed', error_message: err.message });
     console.error(`   ❌ Upload error:`, err.message);
   }

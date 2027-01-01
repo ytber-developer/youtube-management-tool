@@ -17,6 +17,7 @@ export default function UploadVideoPage() {
   const [folderScanLoading, setFolderScanLoading] = useState(false);
   const [folderScanError, setFolderScanError] = useState('');
   const [deleteAfterUpload, setDeleteAfterUpload] = useState(true);
+  const [appendSound, setAppendSound] = useState(false); // ghép âm thanh ngẫu nhiên vào cuối video
   const [uploads, setUploads] = useState<Array<{
     id: number; channelId: number; channelName?: string; mode: 'url' | 'file';
     itemCount: number; status: 'uploading' | 'success' | 'failed'; message?: string;
@@ -286,6 +287,7 @@ export default function UploadVideoPage() {
             id: selectedChannel,
             visibility: globalVisibility,
             scheduleDate: globalScheduleDate ? parseUserDateTime(globalScheduleDate) || undefined : undefined,
+            randomOutro: appendSound,
             videos,
           });
           if (res.success) {
@@ -348,6 +350,7 @@ export default function UploadVideoPage() {
           formData.append('id', selectedChannel.toString());
           formData.append('visibility', globalVisibility);
           if (globalScheduleDate) formData.append('scheduleDate', parseUserDateTime(globalScheduleDate) || globalScheduleDate);
+          if (appendSound) formData.append('randomOutro', 'true');
           selectedFiles.forEach((f, i) => {
             formData.append('video', f);
             const t = lines[i];
@@ -382,6 +385,7 @@ export default function UploadVideoPage() {
           formData.append('id', selectedChannel.toString());
           formData.append('visibility', globalVisibility);
           if (globalScheduleDate) formData.append('scheduleDate', parseUserDateTime(globalScheduleDate) || globalScheduleDate);
+          if (appendSound) formData.append('randomOutro', 'true');
           selectedFiles.forEach(f => formData.append('video', f));
           const res = await api.upload.batchUploadFiles(formData);
           setUploads(prev => prev.map(j => j.id === jobId ? { ...j, status: 'success', message: 'Hoàn tất', results: res.data?.results || [] } : j));
@@ -434,6 +438,7 @@ export default function UploadVideoPage() {
           visibility: globalVisibility,
           scheduleDate: globalScheduleDate ? (parseUserDateTime(globalScheduleDate) || globalScheduleDate) : undefined,
           deleteAfterUpload: !!deleteAfterUpload,
+          randomOutro: appendSound,
           videos,
         } as any;
 
@@ -490,6 +495,7 @@ export default function UploadVideoPage() {
           visibility: globalVisibility,
           scheduleDate: globalScheduleDate ? (parseUserDateTime(globalScheduleDate) || globalScheduleDate) : undefined,
           deleteAfterUpload: !!deleteAfterUpload,
+          randomOutro: appendSound,
           videos,
         } as any;
 
@@ -853,6 +859,21 @@ export default function UploadVideoPage() {
                   className="w-full px-3 py-2 border-2 border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500" />
                 {dateErrors.global && <div className="text-xs text-red-500 mt-1">{dateErrors.global}</div>}
               </div>
+            </div>
+
+            <div>
+              <label className={`flex items-start gap-2 text-sm ${uploadMode === 'url' && scheduleMode !== 'later' ? 'text-gray-400' : 'text-gray-700'}`}>
+                <input type="checkbox" className="mt-1" checked={appendSound}
+                  disabled={uploadMode === 'url' && scheduleMode !== 'later'}
+                  onChange={e => setAppendSound(e.target.checked)} />
+                <span>
+                  🔊 Ghép âm thanh ngẫu nhiên vào cuối video
+                  <span className="block text-xs text-gray-500">
+                    Chọn ngẫu nhiên trong <code>downloads/sound</code>; khung hình cuối đứng yên suốt phần âm thanh. Video sau khi ghép luôn dài hơn 3 phút: video đã dài thì chỉ nối 1 âm thanh, video ngắn thì nối thêm âm thanh khác cho đủ.
+                    {uploadMode === 'url' && scheduleMode !== 'later' && ' (Chỉ dùng được khi Hẹn giờ hoặc ở chế độ File/Folder.)'}
+                  </span>
+                </span>
+              </label>
             </div>
 
             {/* Upload timing info */}

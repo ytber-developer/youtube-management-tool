@@ -58,7 +58,7 @@ export default function SetupPage() {
       <div>
         <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-3">
           Setup & Database
-          <span className="text-sm font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">v3.0</span>
+          <span className="text-sm font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">v3.1</span>
         </h1>
         <p className="text-gray-600 mt-2">Khởi tạo cơ sở dữ liệu SQLite cho ứng dụng</p>
       </div>

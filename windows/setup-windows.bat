@@ -9,7 +9,7 @@ rem  roi tao start.bat / stop.bat / update.bat. Chay lai file nay bat cu luc nao
 rem  Chi can co san: Windows 10 1803+ (co curl va tar), Google Chrome, Internet.
 rem ============================================================================
 set "REPO=https://github.com/ytber-developer/youtube-management-tool.git"
-set "BRANCH=feature/content-pipeline"
+set "BRANCH=main"
 set "NODE_VER=20.18.1"
 set "GIT_TAG=v2.47.1.windows.1"
 set "GIT_VER=2.47.1"

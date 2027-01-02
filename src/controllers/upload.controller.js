@@ -69,6 +69,9 @@ function deleteLocalVideoFile(rawPath) {
   return { deleted: true, found: true, path: targetFile };
 }
 
+/** true / 'true' / '1' (multipart gửi chuỗi) → boolean */
+const isOn = v => v === true || v === 'true' || v === '1' || v === 1;
+
 class UploadController {
   async scanFolderVideos(req, res) {
     try {
@@ -103,7 +106,7 @@ class UploadController {
 
   async createUploadCampaignFromFolder(req, res) {
     try {
-      const { id, email, name, visibility, scheduleDate, folderPath, videos: inputVideos = null } = req.body || {};
+      const { id, email, name, visibility, scheduleDate, folderPath, videos: inputVideos = null, randomOutro } = req.body || {};
       const { createUploadCampaign } = require('../services/upload.queue.service');
 
       if (!id && !email) {
@@ -152,7 +155,7 @@ class UploadController {
         accountId: account.id,
         email: account.email,
         videos,
-        options: { visibility: visibility || 'public', scheduleDate: scheduleDate || null, deleteAfterUpload: true }
+        options: { visibility: visibility || 'public', scheduleDate: scheduleDate || null, deleteAfterUpload: true, randomOutro: isOn(randomOutro) }
       });
 
       return res.status(201).json({
@@ -733,6 +736,7 @@ class UploadController {
       const youtubeUploadService = require('../services/youtube.upload.service');
       const fs = require('fs');
       
+      const withOutro = isOn(req.body && req.body.randomOutro);
       const finalResults = [];
       let uploadSuccess = 0;
       let uploadFailed = 0;
@@ -743,14 +747,24 @@ class UploadController {
         const videoNum = i + 1;
         
         console.log(`\n   [${videoNum}/${files.length}] Uploading file: ${file.originalname}`);
+        let outroFile = null; // bản đã ghép âm thanh (nếu có) — xoá cả khi lỗi
 
         try {
           // Get title from filename (remove extension)
           const title = file.originalname.replace(/\.[^/.]+$/, '');
 
+          // Ghép âm thanh ngẫu nhiên vào cuối (video sau khi ghép dài hơn 3 phút)
+          let uploadPath = file.path;
+          if (withOutro) {
+            const r = await require('../services/video.outro.service').applyRandom(file.path);
+            console.log(`   🎲 Ghép ${r.sounds.length} âm thanh (${r.sounds.join(', ')}) → ${Math.round(r.duration)}s`);
+            outroFile = r.file;
+            uploadPath = r.file;
+          }
+
           const uploadResult = await youtubeUploadService.uploadVideo(
             account.email,
-            file.path,
+            uploadPath,
             {
               title,
               visibility: visibility || 'public',
@@ -777,6 +791,7 @@ class UploadController {
 
           // Delete uploaded file
           try {
+            if (outroFile && fs.existsSync(outroFile)) fs.unlinkSync(outroFile);
             if (fs.existsSync(file.path)) {
               fs.unlinkSync(file.path);
               console.log(`   🗑️  [${videoNum}/${files.length}] Deleted local file`);
@@ -805,6 +820,7 @@ class UploadController {
 
           // Still delete the file
           try {
+            if (outroFile && fs.existsSync(outroFile)) fs.unlinkSync(outroFile);
             if (fs.existsSync(file.path)) {
               fs.unlinkSync(file.path);
             }
@@ -897,7 +913,7 @@ class UploadController {
    */
   async createUploadCampaign(req, res) {
     try {
-      const { id, email, name, visibility, scheduleDate, videos } = req.body;
+      const { id, email, name, visibility, scheduleDate, videos, randomOutro } = req.body;
       const { createUploadCampaign } = require('../services/upload.queue.service');
 
       if (!id && !email) {
@@ -926,7 +942,7 @@ class UploadController {
         accountId: account.id,
         email: account.email,
         videos, // each video may have scheduledStartAt
-        options: { visibility: visibility || 'public', scheduleDate: scheduleDate || null }
+        options: { visibility: visibility || 'public', scheduleDate: scheduleDate || null, randomOutro: isOn(randomOutro) }
       });
 
       const timeLabel = campaign.scheduled_start_at || 'ASAP';
@@ -962,7 +978,7 @@ class UploadController {
    */
   async createUploadCampaignFiles(req, res) {
     try {
-      const { id, email, name, visibility, scheduleDate } = req.body;
+      const { id, email, name, visibility, scheduleDate, randomOutro } = req.body;
       const { createUploadCampaign } = require('../services/upload.queue.service');
       const fs = require('fs');
 
@@ -997,7 +1013,7 @@ class UploadController {
         accountId: account.id,
         email: account.email,
         videos,
-        options: { visibility: visibility || 'public', scheduleDate: scheduleDate || null, deleteAfterUpload: true }
+        options: { visibility: visibility || 'public', scheduleDate: scheduleDate || null, deleteAfterUpload: true, randomOutro: isOn(randomOutro) }
       });
 
       const timeLabel = campaign.scheduled_start_at || 'ASAP';

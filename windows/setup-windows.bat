@@ -37,18 +37,8 @@ if not exist "bin\yt-dlp.exe" call :get_ytdlp
 if errorlevel 1 goto :fail
 
 echo [4/7] Lay code tu GitHub (%BRANCH%)
-if exist "app\.git" (
-  pushd app
-  git checkout -- package-lock.json frontend/package-lock.json >nul 2>nul
-  git pull --ff-only || ( popd & goto :fail )
-  popd
-) else (
-  if exist "app" ( echo [!] Thu muc app da ton tai nhung khong phai repo git. Doi ten hoac xoa no roi chay lai. & goto :fail )
-  set "CLONE_URL=%REPO%"
-  if exist "github.token" call :token_url
-  git clone --branch %BRANCH% "%CLONE_URL%" app || goto :fail
-  git -C app config core.longpaths true
-)
+call :sync_code
+if errorlevel 1 goto :fail
 
 echo.
 echo [5/7] Cai thu vien (lan dau mat vai phut)
@@ -77,6 +67,24 @@ echo  Cap nhat code moi tu git: bam update.bat.
 echo ============================================================
 pause
 exit /b 0
+
+:sync_code
+rem (khong gan-roi-dung bien trong cung mot khoi ngoac, batch se doc gia tri cu)
+if exist "app\.git" goto :do_pull
+if exist "app" ( echo [!] Thu muc app da ton tai nhung khong phai repo git. Doi ten hoac xoa no roi chay lai. & exit /b 1 )
+set "CLONE_URL=%REPO%"
+if exist "github.token" call :token_url
+git clone --branch %BRANCH% "%CLONE_URL%" app || exit /b 1
+git -C app config core.longpaths true
+exit /b 0
+
+:do_pull
+pushd app
+git checkout -- package-lock.json frontend/package-lock.json >nul 2>nul
+git pull --ff-only
+set "RC=%errorlevel%"
+popd
+exit /b %RC%
 
 :get_node
 curl.exe -L -f -sS -o "%TEMP%\ytb-node.zip" "https://nodejs.org/dist/v%NODE_VER%/node-v%NODE_VER%-win-x64.zip" || exit /b 1
